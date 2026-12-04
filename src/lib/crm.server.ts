@@ -1,0 +1,24 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { Database } from '@/integrations/supabase/types';
+import type { CrmData, Overview } from './crm-types';
+export function publicClient() {
+  const url = process.env['SUPABASE_URL']; const key = process.env['SUPABASE_PUBLISHABLE_KEY'];
+  if (!url || !key) throw new Error('Хранилище недоступно');
+  return createClient<Database>(url, key, { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: (input, init) => { const h = new Headers(init?.headers); if (key.startsWith('sb_') && h.get('Authorization') === `Bearer ${key}`) h.delete('Authorization'); h.set('apikey', key); return fetch(input, { ...init, headers: h }); } } });
+}
+export async function readCrm(db: SupabaseClient<Database>, userId: string | null): Promise<CrmData> {
+  const [clients, deals, tasks, documents, employees, contacts, interactions, overview] = await Promise.all([
+    db.from('clients').select('*').order('updated_at', { ascending: false }).limit(500),
+    db.from('deals').select('*').order('updated_at', { ascending: false }).limit(500),
+    db.from('tasks').select('*').order('due_date').limit(500),
+    db.from('documents').select('*').order('updated_at', { ascending: false }).limit(500),
+    db.from('employees').select('*').order('name').limit(200),
+    db.from('contacts').select('*').order('created_at', { ascending: false }).limit(500),
+    db.from('interactions').select('*').order('created_at', { ascending: false }).limit(500),
+    db.rpc('crm_overview'),
+  ]);
+  for (const result of [clients, deals, tasks, documents, employees, contacts, interactions, overview]) if (result.error) throw new Error(result.error.message);
+  let profile = null; let roles: CrmData['roles'] = [];
+  if (userId) { const [p, r] = await Promise.all([db.from('profiles').select('*').eq('id', userId).single(), db.from('user_roles').select('user_id,role').limit(200)]); if (p.error) throw new Error(p.error.message); profile = p.data; roles = r.data ?? []; }
+  return { clients: clients.data ?? [], deals: deals.data ?? [], tasks: tasks.data ?? [], documents: documents.data ?? [], employees: employees.data ?? [], contacts: contacts.data ?? [], interactions: interactions.data ?? [], overview: overview.data as Overview, profile, roles, userId };
+}

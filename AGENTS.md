@@ -28,3 +28,10 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## CRM architecture
+- Keep CRM entity reads and writes in authenticated server functions with database RLS; public pages show only read-only fictitious demo rows so private client data never reaches anonymous visitors.
+- Store one-to-one profile fields in profiles and privileges exclusively in user_roles; signup creates the profile and directory entry, and serializes first-admin assignment.
+- Persist document positions as JSON on the document and recompute totals in a database trigger; positions share their parent document's lifecycle and access rules.
+- Use a single root auth subscriber and CRM query provider; identity transitions invalidate the router and cache without refetching protected data on sign-out.
+- Keep the shared CRM shell, forms and section views outside route files; leaf routes own their metadata and render the appropriate view.

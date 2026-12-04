@@ -1,0 +1,14 @@
+import type { Database } from '@/integrations/supabase/types';
+type Tables = Database['public']['Tables'];
+export type Client = Tables['clients']['Row'];
+export type Deal = Tables['deals']['Row'];
+export type Task = Tables['tasks']['Row'];
+export type Document = Tables['documents']['Row'];
+export type Employee = Tables['employees']['Row'];
+export type Profile = Tables['profiles']['Row'];
+export type Contact = Tables['contacts']['Row'];
+export type Interaction = Tables['interactions']['Row'];
+export type Role = 'admin' | 'leader' | 'manager';
+export type Line = { name: string; hours: number; quantity: number; price: number };
+export type Overview = { active_clients: number; open_deals: number; open_amount: number; today_tasks: number; overdue_tasks: number; clients_count: number; documents_count: number };
+export type CrmData = { clients: Client[]; deals: Deal[]; tasks: Task[]; documents: Document[]; employees: Employee[]; contacts: Contact[]; interactions: Interaction[]; overview: Overview; profile: Profile | null; roles: { user_id: string; role: Role }[]; userId: string | null };
