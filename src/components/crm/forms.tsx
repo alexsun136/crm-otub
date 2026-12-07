@@ -6,7 +6,7 @@ import { Plus, Trash2, LoaderCircle, LockKeyhole, AlertTriangle, Download, Print
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import { clientStatuses, dealStages, documentStatuses, duplicateClients, money, proposalTotal, todayDate, lineSchema } from '@/lib/crm-rules';
+import { clientStatuses, dealStages, documentStatuses, duplicateClients, money, proposalTotal, todayDate, lineSchema, friendlyError } from '@/lib/crm-rules';
 import { saveRecord, saveSchema } from '@/lib/crm.functions';
 import type { Document, Line, Client } from '@/lib/crm-types';
 import { useCrm } from './store';
@@ -25,7 +25,7 @@ function RecordForm({ form, onClose }: { form: FormState; onClose: () => void })
   const [values, setValues] = useState<Record<string,string>>(() => { const v: Record<string,string> = { employee_id: defaultEmployee, client_id: form.clientId ?? '', deal_id: '', type: 'Компания', status: form.kind === 'document' ? 'Черновик' : form.kind === 'task' ? 'Новая' : 'Новый', stage: 'Новая заявка', priority: 'Обычный', due_date: todayDate(), close_date: todayDate(), date: todayDate(), due_time: '12:00', kind: form.kind === 'interaction' ? 'Звонок' : form.documentKind ?? 'Предложение', domain: form.domain ?? 'training', payment_terms: '100% предоплата', amount: '0', number: `КП-${new Date().getFullYear()}/${String(Date.now()).slice(-5)}` }; if(existing) for(const [k,val] of Object.entries(existing)) if(val !== null && typeof val !== 'object') v[k]=String(val); return v; });
   const [items, setItems] = useState<Line[]>(() => existing && 'items' in existing ? parseLines(existing.items) : [{ name: '', hours: 40, quantity: 1, price: 3000 }]);
   const [error, setError] = useState(''); const [duplicates, setDuplicates] = useState<Client[]>([]); const [confirmed, setConfirmed] = useState(false);
-  const mutation = useMutation({ mutationFn: (input: unknown) => save({ data: input }), onSuccess: () => { refresh(); toast.success(form.id ? 'Изменения сохранены' : 'Запись создана'); onClose(); }, onError: e => setError(e.message) });
+  const mutation = useMutation({ mutationFn: (input: unknown) => save({ data: input }), onSuccess: () => { refresh(); toast.success(form.id ? 'Изменения сохранены' : 'Запись создана'); onClose(); }, onError: e => setError(friendlyError(e)) });
   if(!data) return <LoaderCircle className="animate-spin"/>;
   const role = data.roles.find(r => r.user_id === user?.id)?.role;
   const employees = role === 'manager' ? data.employees.filter(e => e.user_id === user?.id) : data.employees;

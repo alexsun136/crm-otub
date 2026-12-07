@@ -1,8 +1,8 @@
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
-import { publicClient, readCrm } from './crm.server';
-import { clientStatuses, dealStages, documentStatuses, lineSchema } from './crm-rules';
+import { publicClient, readCrm, requireAdmin } from './crm.server';
+import { clientStatuses, dealStages, documentStatuses, lineSchema, friendlyError } from './crm-rules';
 const text = z.string().trim().max(3000).default('');
 const email = z.union([z.email(), z.literal('')]).default('');
 const id = z.uuid().optional();
@@ -18,7 +18,7 @@ export type SaveInput = z.input<typeof saveSchema>;
 export const getDemoCrm = createServerFn({ method: 'GET' }).handler(() => readCrm(publicClient(), null));
 export const getPrivateCrm = createServerFn({ method: 'GET' }).middleware([requireSupabaseAuth]).handler(({ context }) => readCrm(context.supabase, context.userId));
 export const saveRecord = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => saveSchema.parse(input)).handler(async ({ data, context }) => {
-  const db = context.supabase; const supervisorResult = await db.rpc('is_supervisor'); if (supervisorResult.error) throw new Error(supervisorResult.error.message); const supervisor = supervisorResult.data === true;
+  const db = context.supabase; const supervisorResult = await db.rpc('is_supervisor'); if (supervisorResult.error) throw new Error(friendlyError(supervisorResult.error)); const supervisor = supervisorResult.data === true;
   let owner = context.userId;
   if ('employee_id' in data) { const employee = await db.from('employees').select('user_id').eq('id', data.employee_id).single(); if (employee.error) throw new Error('Ответственный сотрудник недоступен'); if (employee.data.user_id && employee.data.user_id !== context.userId && !supervisor) throw new Error('Можно назначить только себя'); owner = employee.data.user_id ?? context.userId; }
   if ('client_id' in data && data.client_id) { const client = await db.from('clients').select('id,demo,owner_id').eq('id', data.client_id).single(); if (client.error) throw new Error('Клиент недоступен'); if ((data.entity === 'contact' || data.entity === 'interaction') && client.data.demo) throw new Error('Демонстрационные карточки доступны только для просмотра'); if (data.entity === 'contact' || data.entity === 'interaction') owner = client.data.owner_id ?? context.userId; }
@@ -35,14 +35,35 @@ export const saveRecord = createServerFn({ method: 'POST' }).middleware([require
     case 'interaction': { const v = interactionInput.parse(data); const { entity: _e, id: _i, ...fields } = v; result = await db.from('interactions').insert({ ...fields, owner_id: owner }).select('id').single(); if (!result.error) await db.from('clients').update({ last_contact: new Date().toISOString().slice(0,10) }).eq('id', fields.client_id); break; }
   }
   void values;
-  if (result.error) throw new Error(result.error.message); return result.data;
+  if (result.error) { console.error('[crm] save failed', result.error.message); throw new Error(friendlyError(result.error)); } return result.data;
 });
 export const changeState = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.discriminatedUnion('entity', [z.object({ entity: z.literal('deal'), id: z.uuid(), state: z.enum(dealStages) }), z.object({ entity: z.literal('task'), id: z.uuid(), state: z.enum(['Новая','В работе','Выполнена']) }), z.object({ entity: z.literal('document'), id: z.uuid(), state: z.enum(documentStatuses) })]).parse(input)).handler(async ({ data, context }) => {
   const db = context.supabase; const stamp = { updated_at: new Date().toISOString() };
   const result = data.entity === 'deal' ? await db.from('deals').update({ stage: data.state, ...stamp }).eq('id', data.id).select('id').single() : data.entity === 'task' ? await db.from('tasks').update({ status: data.state, ...stamp }).eq('id', data.id).select('id').single() : await db.from('documents').update({ status: data.state, ...stamp }).eq('id', data.id).select('id').single();
-  if (result.error) throw new Error('Изменение не сохранено: ' + result.error.message); return result.data;
+  if (result.error) throw new Error(friendlyError(result.error)); return result.data;
 });
-export const saveProfile = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ display_name: z.string().trim().min(1).max(120), phone: z.string().max(40) }).parse(input)).handler(async ({ data, context }) => { const result = await context.supabase.from('profiles').update(data).eq('id', context.userId); if (result.error) throw new Error(result.error.message); const e = await context.supabase.from('employees').update({ name: data.display_name, phone: data.phone }).eq('user_id', context.userId); if(e.error) throw new Error(e.error.message); return { success: true }; });
-export const changeRole = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ user_id: z.uuid(), role: z.enum(['admin','leader','manager']) }).parse(input)).handler(async ({ data, context }) => { const allowed = await context.supabase.rpc('has_role', { _user_id: context.userId, _role: 'admin' }); if (!allowed.data) throw new Error('Только администратор может менять роли'); if(data.user_id === context.userId) throw new Error('Нельзя изменить собственную роль'); const r = await context.supabase.from('user_roles').update({ role: data.role }).eq('user_id', data.user_id).select('id').single(); if(r.error) throw new Error(r.error.message); return { success: true }; });
+export const saveProfile = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ display_name: z.string().trim().min(1).max(120), phone: z.string().max(40) }).parse(input)).handler(async ({ data, context }) => { const result = await context.supabase.from('profiles').update(data).eq('id', context.userId); if (result.error) throw new Error(friendlyError(result.error)); const e = await context.supabase.from('employees').update({ name: data.display_name, phone: data.phone }).eq('user_id', context.userId); if(e.error) throw new Error(friendlyError(e.error)); return { success: true }; });
+export const changeRole = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ user_id: z.uuid(), role: z.enum(['admin','leader','manager']) }).parse(input)).handler(async ({ data, context }) => { await requireAdmin(context.supabase, context.userId); if(data.user_id === context.userId) throw new Error('Нельзя изменить собственную роль'); const r = await context.supabase.from('user_roles').update({ role: data.role }).eq('user_id', data.user_id).select('id').single(); if(r.error) throw new Error(friendlyError(r.error)); return { success: true }; });
 export const getLogo = createServerFn({ method: 'GET' }).handler(async () => { const r = await publicClient().from('app_settings').select('logo_url').eq('id', true).maybeSingle(); return { logo: r.data?.logo_url ?? null }; });
-export const saveLogo = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ logo: z.string().max(700000).regex(/^data:image\/(png|jpeg|webp|svg\+xml);base64,/, 'Неподдерживаемый формат').nullable() }).parse(input)).handler(async ({ data, context }) => { const allowed = await context.supabase.rpc('has_role', { _user_id: context.userId, _role: 'admin' }); if (!allowed.data) throw new Error('Только администратор может менять логотип'); const r = await context.supabase.from('app_settings').update({ logo_url: data.logo, updated_at: new Date().toISOString() }).eq('id', true).select('id').single(); if (r.error) throw new Error(r.error.message); return { success: true }; });
+export const saveLogo = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ logo: z.string().max(700000).regex(/^data:image\/(png|jpeg|webp|svg\+xml);base64,/, 'Неподдерживаемый формат').nullable() }).parse(input)).handler(async ({ data, context }) => { await requireAdmin(context.supabase, context.userId); const r = await context.supabase.from('app_settings').update({ logo_url: data.logo, updated_at: new Date().toISOString() }).eq('id', true).select('id').single(); if (r.error) throw new Error(friendlyError(r.error)); return { success: true }; });
+export const employeeSchema = z.object({ name: z.string().trim().min(1, 'Укажите имя и фамилию').max(120), email: z.email('Укажите корректную электронную почту').max(255), job_title: z.string().trim().max(120).default('Менеджер'), role: z.enum(['admin','leader','manager']), password: z.string().min(8, 'Временный пароль должен быть не короче 8 символов').max(128) });
+// Accounts are created only here: public sign-up is disabled, so the admin check below is the single entry point for new employees.
+export const createEmployee = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => employeeSchema.parse(input)).handler(async ({ data, context }) => {
+  await requireAdmin(context.supabase, context.userId);
+  const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+  const created = await supabaseAdmin.auth.admin.createUser({ email: data.email, password: data.password, email_confirm: true, user_metadata: { display_name: data.name } });
+  if (created.error || !created.data.user) { const m = created.error?.message ?? ''; console.error('[crm] create employee failed', m); throw new Error(/already|registered|exists/i.test(m) ? 'Сотрудник с такой почтой уже есть' : /weak|pwned|password/i.test(m) ? 'Пароль слишком простой, выберите другой' : 'Не удалось создать учётную запись. Повторите попытку.'); }
+  const uid = created.data.user.id;
+  const e = await supabaseAdmin.from('employees').update({ job_title: data.job_title || 'Менеджер' }).eq('user_id', uid); if (e.error) throw new Error(friendlyError(e.error));
+  if (data.role !== 'manager') { const r = await supabaseAdmin.from('user_roles').update({ role: data.role }).eq('user_id', uid); if (r.error) throw new Error(friendlyError(r.error)); }
+  return { success: true };
+});
+export const setEmployeeAccess = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ user_id: z.uuid(), active: z.boolean() }).parse(input)).handler(async ({ data, context }) => {
+  await requireAdmin(context.supabase, context.userId);
+  if (data.user_id === context.userId) throw new Error('Нельзя заблокировать собственный доступ');
+  const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+  const banned = await supabaseAdmin.auth.admin.updateUserById(data.user_id, { ban_duration: data.active ? 'none' : '876000h' });
+  if (banned.error) { console.error('[crm] access change failed', banned.error.message); throw new Error('Не удалось изменить доступ. Повторите попытку.'); }
+  const e = await supabaseAdmin.from('employees').update({ active: data.active }).eq('user_id', data.user_id); if (e.error) throw new Error(friendlyError(e.error));
+  return { success: true };
+});

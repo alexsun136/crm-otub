@@ -36,6 +36,27 @@
       "when": 1796639822584,
       "tag": "0004_harden_roles",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796663628017,
+      "tag": "0005_employee_access_hardening",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796663818903,
+      "tag": "0006_fix_owner_trigger_for_clients",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796663847981,
+      "tag": "0007_client_children_follow_owner",
+      "breakpoints": true
     }
   ]
 }

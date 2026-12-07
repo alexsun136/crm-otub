@@ -317,6 +317,7 @@ export type Database = {
       }
       employees: {
         Row: {
+          active: boolean
           created_at: string
           demo: boolean
           email: string
@@ -328,6 +329,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          active?: boolean
           created_at?: string
           demo?: boolean
           email?: string
@@ -338,6 +340,7 @@ export type Database = {
           user_id?: string | null
         }
         Update: {
+          active?: boolean
           created_at?: string
           demo?: boolean
           email?: string

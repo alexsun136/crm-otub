@@ -1,6 +1,8 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/integrations/supabase/types';
 import type { CrmData, Overview } from './crm-types';
+import { friendlyError, loadFailed } from './crm-rules';
+export async function requireAdmin(db: SupabaseClient<Database>, userId: string) { const r = await db.rpc('has_role', { _user_id: userId, _role: 'admin' }); if (r.error || r.data !== true) throw new Error('Это действие доступно только администратору'); }
 export function publicClient() {
   const url = process.env['SUPABASE_URL']; const key = process.env['SUPABASE_PUBLISHABLE_KEY'];
   if (!url || !key) throw new Error('Хранилище недоступно');
@@ -17,8 +19,8 @@ export async function readCrm(db: SupabaseClient<Database>, userId: string | nul
     db.from('interactions').select('*').order('created_at', { ascending: false }).limit(500),
     db.rpc('crm_overview'),
   ]);
-  for (const result of [clients, deals, tasks, documents, employees, contacts, interactions, overview]) if (result.error) throw new Error(result.error.message);
+  for (const result of [clients, deals, tasks, documents, employees, contacts, interactions, overview]) if (result.error) { console.error('[crm] load failed', result.error.message); throw new Error(friendlyError(result.error, loadFailed)); }
   let profile = null; let roles: CrmData['roles'] = [];
-  if (userId) { const [p, r] = await Promise.all([db.from('profiles').select('*').eq('id', userId).single(), db.from('user_roles').select('user_id,role').limit(200)]); if (p.error) throw new Error(p.error.message); profile = p.data; roles = r.data ?? []; }
+  if (userId) { const [p, r] = await Promise.all([db.from('profiles').select('*').eq('id', userId).single(), db.from('user_roles').select('user_id,role').limit(200)]); if (p.error) { console.error('[crm] profile load failed', p.error.message); throw new Error(friendlyError(p.error, loadFailed)); } profile = p.data; roles = r.data ?? []; }
   return { clients: clients.data ?? [], deals: deals.data ?? [], tasks: tasks.data ?? [], documents: documents.data ?? [], employees: employees.data ?? [], contacts: contacts.data ?? [], interactions: interactions.data ?? [], overview: overview.data as Overview, profile, roles, userId };
 }
