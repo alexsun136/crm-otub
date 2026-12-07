@@ -180,13 +180,12 @@ h1,h2,h3,p { margin: 0; }
 .crm-layout { display: grid; grid-template-columns: 236px minmax(0,1fr); min-height: 100vh; }
 .crm-layout.is-collapsed { grid-template-columns: 78px minmax(0,1fr); }
 .crm-sidebar { position: sticky; top: 0; height: 100vh; background: var(--card); border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 25px 16px 16px; z-index: 30; }
-.brand-link { display: block; margin: 0 5px 40px; }
+.brand-link { display: block; margin: 0 5px 24px; }
 .brand { display: flex; gap: 10px; align-items: center; }
 .brand-mark { position: relative; background: var(--brand-blue); color: var(--stat-foreground); border-radius: 9px; width: 40px; height: 44px; display: grid; place-items: center; box-shadow: var(--shadow-soft); flex-shrink: 0; }
 .brand-flame { position: absolute; top: 7px; width: 7px; height: 7px; border-radius: 2px 2px 5px 5px; background: var(--warning); }
 .brand strong { display: block; font-size: 14px; font-weight: 800; }
 .brand small { display: block; color: var(--muted-foreground); font-size: 8px; margin-top: 3px; }
-.nav-caption { color: var(--muted-foreground); font-size: 9px; font-weight: 700; letter-spacing: 1.4px; margin: 0 13px 12px; }
 .nav-item { display: flex; align-items: center; gap: 12px; height: 44px; margin-bottom: 5px; padding: 0 13px; color: var(--muted-foreground); border-radius: 7px; transition: background .15s; font-size: 12px; }
 .nav-item:hover { background: var(--background); color: var(--foreground); }
 .nav-item.active { background: var(--accent); color: var(--primary); font-weight: 800; }
