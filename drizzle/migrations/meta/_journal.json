@@ -29,6 +29,13 @@
       "when": 1796639658796,
       "tag": "0003_add_client_general_director",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796639822584,
+      "tag": "0004_harden_roles",
+      "breakpoints": true
     }
   ]
 }

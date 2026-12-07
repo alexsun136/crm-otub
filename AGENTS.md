@@ -31,7 +31,7 @@ use the editor.
 
 ## CRM architecture
 - Keep CRM entity reads and writes in authenticated server functions with database RLS; public pages show only read-only fictitious demo rows so private client data never reaches anonymous visitors.
-- Store one-to-one profile fields in profiles and privileges exclusively in user_roles; signup creates the profile and directory entry, and serializes first-admin assignment.
+- Store one-to-one profile fields in profiles and privileges exclusively in user_roles; signup creates the profile and directory entry, and assigns every new account the manager role; only an existing admin promotes others (no self-service first admin).
 - Persist document positions as JSON on the document and recompute totals in a database trigger; positions share their parent document's lifecycle and access rules.
 - Use a single root auth subscriber and CRM query provider; identity transitions invalidate the router and cache without refetching protected data on sign-out.
 - Keep the shared CRM shell, forms and section views outside route files; leaf routes own their metadata and render the appropriate view.
