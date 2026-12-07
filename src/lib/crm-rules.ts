@@ -3,6 +3,8 @@ import { z } from 'zod';
 export const clientStatuses = ['Новый', 'В работе', 'Активный', 'Неактивный'] as const;
 export const dealStages = ['Новая заявка', 'Переговоры', 'Предложение', 'Договор', 'Успешно', 'Отказ'] as const;
 export const documentStatuses = ['Черновик', 'Подготовлено', 'Отправлено клиенту', 'Согласовано', 'Отклонено'] as const;
+export const taskStatuses = ['Новая', 'В работе', 'Выполнена'] as const;
+export const clientSources = ['Сайт', 'Входящий звонок', 'Рекомендация', 'Выставка', 'Другое'] as const;
 export const lineSchema = z.object({ name: z.string().trim().min(1).max(250), hours: z.coerce.number().int().min(1).max(10000), quantity: z.coerce.number().int().min(1).max(100000), price: z.coerce.number().min(0).max(100000000) });
 export function proposalTotal(items: { quantity: number; price: number }[]) { return Math.round(items.reduce((sum, item) => sum + item.quantity * item.price, 0) * 100) / 100; }
 export function isOverdue(task: { due_date: string; status: string }, today: string) { return task.status !== 'Выполнена' && task.due_date < today; }
