@@ -71,6 +71,13 @@
       "when": 1796666226800,
       "tag": "0009_dynamic_directory_status_validation",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796666385452,
+      "tag": "0010_restrict_directories_to_employees",
+      "breakpoints": true
     }
   ]
 }
