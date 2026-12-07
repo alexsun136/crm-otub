@@ -1,7 +1,22 @@
 import { z } from 'zod';
 import type { DirectoryEntry, DirectoryKind } from './crm-types';
 
-export const lineSchema = z.object({ name: z.string().trim().min(1).max(250), hours: z.coerce.number().int().min(1).max(10000), quantity: z.coerce.number().int().min(1).max(100000), price: z.coerce.number().min(0).max(100000000) });
+export const lineSchema = z.object({ name: z.string().trim().min(1).max(250), hours: z.coerce.number().int().min(0).max(10000).default(0), quantity: z.coerce.number().int().min(1).max(100000), price: z.coerce.number().min(0).max(100000000), unit: z.string().trim().max(40).default('Человек'), currency: z.string().trim().max(40).default('Рубль') });
+export const issuedDocumentOptions = ['Протокол проверки знания требований ОТ', 'Удостоверение о повышении квалификации', 'Диплом о профессиональной переподготовке', 'Свидетельство о профессии рабочего', 'Сертификат', 'Удостоверение'] as const;
+export const catalogStatusNames = { active: 'Активно', archived: 'В архиве' } as const;
+const catalogStatus = z.enum(['active', 'archived']).default('active');
+export const characteristicSchema = z.object({ name: z.string().trim().min(1, 'Укажите название характеристики').max(120), value: z.string().trim().max(500).default('') });
+export const directionSchema = z.object({ id: z.uuid().optional(), name: z.string().trim().min(1, 'Укажите название направления').max(120), description: z.string().trim().max(1000).default(''), status: catalogStatus });
+const serviceBase = { id: z.uuid().optional(), direction_id: z.uuid('Выберите направление'), name: z.string().trim().min(1, 'Укажите название услуги').max(250), description: z.string().trim().max(3000).default(''), price: z.coerce.number('Укажите базовую цену').min(0, 'Цена не может быть отрицательной').max(100000000), currency: z.string().trim().max(40).default('').transform(value => value || 'Рубль'), characteristics: z.array(characteristicSchema).max(50).default([]), status: catalogStatus };
+/** Training cards need hours and at least one issued document; other services carry neither. */
+export const serviceSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('training'), ...serviceBase, unit: z.string().trim().max(40).default('').transform(value => value || 'Человек'), hours: z.coerce.number('Укажите количество часов').int('Часы указываются целым числом').min(1, 'Укажите количество часов').max(10000), issued_documents: z.array(z.enum(issuedDocumentOptions)).min(1, 'Выберите хотя бы один выдаваемый документ') }),
+  z.object({ kind: z.literal('other'), ...serviceBase, unit: z.string().trim().max(40).default('').transform(value => value || 'Услуга') }),
+]);
+/** A document keeps its own copy of the service, so later catalog edits never change issued documents. */
+export function serviceLine(service: { name: string; price: number; currency: string; unit: string; hours: number | null }) { return { name: service.name, hours: service.hours ?? 0, quantity: 1, price: Number(service.price), unit: service.unit, currency: service.currency }; }
+/** Only active services of active directions can be added to a new document. */
+export function selectableServices<D extends { id: string; status: string }, S extends { direction_id: string; status: string }>(directions: D[], services: S[]) { const open = new Set(directions.filter(direction => direction.status === 'active').map(direction => direction.id)); return services.filter(service => service.status === 'active' && open.has(service.direction_id)); }
 export function proposalTotal(items: { quantity: number; price: number }[]) { return Math.round(items.reduce((sum, item) => sum + item.quantity * item.price, 0) * 100) / 100; }
 export function directoryValues(entries: DirectoryEntry[], kind: DirectoryKind) { return entries.filter(entry => entry.kind === kind).sort((a, b) => a.position - b.position).map(entry => entry.value); }
 export function directoryValueByBehavior(entries: DirectoryEntry[], kind: DirectoryKind, behavior: string, fallback: string) { return entries.find(entry => entry.kind === kind && entry.behavior === behavior)?.value ?? fallback; }

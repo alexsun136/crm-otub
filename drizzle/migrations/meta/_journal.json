@@ -78,6 +78,13 @@
       "when": 1796666385452,
       "tag": "0010_restrict_directories_to_employees",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796668221779,
+      "tag": "0011_service_catalog",
+      "breakpoints": true
     }
   ]
 }

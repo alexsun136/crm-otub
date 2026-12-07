@@ -2,7 +2,7 @@ import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
 import { publicClient, readCrm, requireAdmin, requireDirectoryValue } from './crm.server';
-import { lineSchema, friendlyError } from './crm-rules';
+import { lineSchema, friendlyError, directionSchema, serviceSchema } from './crm-rules';
 const text = z.string().trim().max(3000).default('');
 const directoryValue = z.string().trim().min(1, 'Выберите значение из справочника').max(120);
 const email = z.union([z.email(), z.literal('')]).default('');
@@ -88,4 +88,36 @@ export const setEmployeeAccess = createServerFn({ method: 'POST' }).middleware([
   if (banned.error) { console.error('[crm] access change failed', banned.error.message); throw new Error('Не удалось изменить доступ. Повторите попытку.'); }
   const e = await supabaseAdmin.from('employees').update({ active: data.active }).eq('user_id', data.user_id); if (e.error) throw new Error(friendlyError(e.error));
   return { success: true };
+});
+export const catalogSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('direction_save'), direction: directionSchema }),
+  z.object({ action: z.literal('direction_delete'), id: z.uuid() }),
+  z.object({ action: z.literal('service_save'), service: serviceSchema }),
+  z.object({ action: z.literal('service_delete'), id: z.uuid() }),
+]);
+export type CatalogInput = z.input<typeof catalogSchema>;
+// The service catalog is admin-only; the same rule is repeated in the table policies for direct requests.
+export const changeCatalog = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => catalogSchema.parse(input)).handler(async ({ data, context }) => {
+  await requireAdmin(context.supabase, context.userId); const db = context.supabase;
+  const fail = (error: { message?: string; code?: string }) => { console.error('[crm] catalog change failed', error.message); return new Error(error.code === '23505' ? 'Направление с таким названием уже есть' : friendlyError(error)); };
+  if (data.action === 'direction_save') {
+    const { id: directionId, ...fields } = data.direction;
+    const result = directionId ? await db.from('service_directions').update(fields).eq('id', directionId).select('id').single() : await db.from('service_directions').insert(fields).select('id').single();
+    if (result.error) throw fail(result.error); return { id: result.data.id };
+  }
+  if (data.action === 'direction_delete') {
+    const used = await db.from('services').select('id', { count: 'exact', head: true }).eq('direction_id', data.id);
+    if (used.error) throw fail(used.error);
+    if ((used.count ?? 0) > 0) throw new Error('В направлении есть услуги. Удалите их или переведите направление в архив.');
+    const result = await db.from('service_directions').delete().eq('id', data.id).select('id').single();
+    if (result.error) throw fail(result.error); return { id: result.data.id };
+  }
+  if (data.action === 'service_save') {
+    const service = data.service;
+    const fields = { direction_id: service.direction_id, kind: service.kind, name: service.name, description: service.description, price: service.price, currency: service.currency, unit: service.unit, hours: service.kind === 'training' ? service.hours : null, issued_documents: service.kind === 'training' ? [...service.issued_documents] : [], characteristics: service.characteristics, status: service.status };
+    const result = service.id ? await db.from('services').update(fields).eq('id', service.id).select('id').single() : await db.from('services').insert(fields).select('id').single();
+    if (result.error) throw fail(result.error); return { id: result.data.id };
+  }
+  const result = await db.from('services').delete().eq('id', data.id).select('id').single();
+  if (result.error) throw fail(result.error); return { id: result.data.id };
 });

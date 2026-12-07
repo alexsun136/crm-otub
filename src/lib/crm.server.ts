@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/integrations/supabase/types';
-import type { CrmData, DirectoryEntry, DirectoryKind, Overview } from './crm-types';
+import type { CrmData, DirectoryEntry, DirectoryKind, Overview, Service, ServiceDirection } from './crm-types';
 import { directoryBehaviorValues, directoryValueByBehavior, friendlyError, loadFailed, todayDate } from './crm-rules';
 
 const demoDirectorySeed: ReadonlyArray<readonly [DirectoryKind, string, number, string | null]> = [
@@ -36,6 +36,17 @@ const demoDirectories: DirectoryEntry[] = demoDirectorySeed.map(([kind, value, p
   behavior,
 }));
 
+const demoStamp = '2026-01-12T09:00:00.000Z';
+const demoDirectionId = (index: number) => `00000000-0000-4000-9000-${String(index).padStart(12, '0')}`;
+const demoServiceDirections: ServiceDirection[] = ['Обучение', 'Охрана труда', 'Экология'].map((name, index) => ({ id: demoDirectionId(index + 1), number: index + 1, name, description: '', status: 'active', created_at: demoStamp, updated_at: demoStamp }));
+const demoServiceSeed: ReadonlyArray<readonly [number, 'training' | 'other', string, number, number | null, string[]]> = [
+  [1, 'training', 'Обучение по охране труда (программа А)', 2500, 16, ['Протокол проверки знания требований ОТ']],
+  [1, 'training', 'Пожарная безопасность для руководителей', 3500, 72, ['Удостоверение о повышении квалификации']],
+  [2, 'other', 'Оценка профессиональных рисков', 30000, null, []],
+  [3, 'other', 'Разработка паспорта отходов', 12000, null, []],
+];
+const demoServices: Service[] = demoServiceSeed.map(([direction, kind, name, price, hours, issued], index) => ({ id: `00000000-0000-4000-a000-${String(index + 1).padStart(12, '0')}`, number: index + 1, direction_id: demoDirectionId(direction), kind, name, description: '', price, currency: 'Рубль', unit: kind === 'training' ? 'Человек' : 'Услуга', hours, issued_documents: issued, characteristics: [], status: 'active', created_at: demoStamp, updated_at: demoStamp }));
+
 export async function requireAdmin(db: SupabaseClient<Database>, userId: string) { const r = await db.rpc('has_role', { _user_id: userId, _role: 'admin' }); if (r.error || r.data !== true) throw new Error('Это действие доступно только администратору'); }
 export async function requireDirectoryValue(db: SupabaseClient<Database>, kind: DirectoryKind, value: string, allowBlank = false) {
   if (allowBlank && !value) return;
@@ -69,6 +80,7 @@ function makeDemoOverview(clients: CrmData['clients'], deals: CrmData['deals'], 
 export async function readCrm(db: SupabaseClient<Database>, userId: string | null): Promise<CrmData> {
   const directoriesRequest = userId ? db.from('directories').select('*').order('position').limit(500) : null;
   const overviewRequest = userId ? db.rpc('crm_overview') : null;
+  const catalogRequest = userId ? Promise.all([db.from('service_directions').select('*').order('name').limit(500), db.from('services').select('*').order('name').limit(2000)]) : null;
   const [clients, deals, tasks, documents, employees, contacts, interactions] = await Promise.all([
     db.from('clients').select('*').order('updated_at', { ascending: false }).limit(500),
     db.from('deals').select('*').order('updated_at', { ascending: false }).limit(500),
@@ -80,8 +92,9 @@ export async function readCrm(db: SupabaseClient<Database>, userId: string | nul
   ]);
   const directories = directoriesRequest ? await directoriesRequest : { data: demoDirectories, error: null };
   const overview = overviewRequest ? await overviewRequest : { data: makeDemoOverview(clients.data ?? [], deals.data ?? [], tasks.data ?? [], documents.data ?? []), error: null };
-  for (const result of [clients, deals, tasks, documents, employees, contacts, interactions, directories, overview]) if (result.error) { console.error('[crm] load failed', result.error.message); throw new Error(friendlyError(result.error, loadFailed)); }
+  const [serviceDirections, services] = catalogRequest ? await catalogRequest : [{ data: demoServiceDirections, error: null }, { data: demoServices, error: null }];
+  for (const result of [clients, deals, tasks, documents, employees, contacts, interactions, directories, overview, serviceDirections, services]) if (result.error) { console.error('[crm] load failed', result.error.message); throw new Error(friendlyError(result.error, loadFailed)); }
   let profile = null; let roles: CrmData['roles'] = [];
   if (userId) { const [p, r] = await Promise.all([db.from('profiles').select('*').eq('id', userId).single(), db.from('user_roles').select('user_id,role').limit(200)]); if (p.error) { console.error('[crm] profile load failed', p.error.message); throw new Error(friendlyError(p.error, loadFailed)); } profile = p.data; roles = r.data ?? []; }
-  return { clients: clients.data ?? [], deals: deals.data ?? [], tasks: tasks.data ?? [], documents: documents.data ?? [], employees: employees.data ?? [], contacts: contacts.data ?? [], interactions: interactions.data ?? [], directories: directories.data ?? [], overview: overview.data as Overview, profile, roles, userId };
+  return { clients: clients.data ?? [], deals: deals.data ?? [], tasks: tasks.data ?? [], documents: documents.data ?? [], employees: employees.data ?? [], contacts: contacts.data ?? [], interactions: interactions.data ?? [], directories: directories.data ?? [], serviceDirections: serviceDirections.data ?? [], services: services.data ?? [], overview: overview.data as Overview, profile, roles, userId };
 }

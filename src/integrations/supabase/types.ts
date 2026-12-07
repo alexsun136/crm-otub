@@ -452,6 +452,100 @@ export type Database = {
         }
         Relationships: []
       }
+      service_directions: {
+        Row: {
+          created_at: string
+          description: string
+          id: string
+          name: string
+          number: number
+          status: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          description?: string
+          id?: string
+          name: string
+          number?: never
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          description?: string
+          id?: string
+          name?: string
+          number?: never
+          status?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      services: {
+        Row: {
+          characteristics: NonNullable<Json>
+          created_at: string
+          currency: string
+          description: string
+          direction_id: string
+          hours: number | null
+          id: string
+          issued_documents: string[]
+          kind: string
+          name: string
+          number: number
+          price: number
+          status: string
+          unit: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          characteristics?: NonNullable<Json>
+          created_at?: string
+          currency?: string
+          description?: string
+          direction_id: string
+          hours?: number | null
+          id?: string
+          issued_documents?: string[]
+          kind?: string
+          name: string
+          number?: never
+          price?: number
+          status?: string
+          unit?: string
+          updated_at?: string
+        }
+        Update: {
+          characteristics?: NonNullable<Json>
+          created_at?: string
+          currency?: string
+          description?: string
+          direction_id?: string
+          hours?: number | null
+          id?: string
+          issued_documents?: string[]
+          kind?: string
+          name?: string
+          number?: never
+          price?: number
+          status?: string
+          unit?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "services_direction_id_fkey"
+            columns: ["direction_id"]
+            isOneToOne: false
+            referencedRelation: "service_directions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       tasks: {
         Row: {
           client_id: string | null

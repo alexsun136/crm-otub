@@ -38,3 +38,4 @@ use the editor.
 - Use a single root auth subscriber and CRM query provider; identity transitions invalidate the router and cache without refetching protected data on sign-out.
 - Keep the shared CRM shell, forms and section views outside route files; leaf routes own their metadata and render the appropriate view.
 - Store the app logo as a data URL in the single-row app_settings table, changed only by admins via a server function; public storage buckets are blocked in this workspace.
+- Keep the service catalog as directions → services with characteristics stored as JSON on the service; document positions copy the service fields instead of referencing it, so catalog edits, archiving or deletion never change issued documents.

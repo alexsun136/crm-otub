@@ -17,3 +17,15 @@ describe('access and error rules', () => {
   it('keeps the rule text raised by the database', () => { expect(friendlyError({ message: 'Нельзя изменить собственную роль', code: 'P0001' })).toBe('Нельзя изменить собственную роль'); });
   it('never shows technical English text to the employee', () => { expect(friendlyError({ message: 'TypeError: Failed to fetch' })).toBe('Не удалось сохранить данные. Повторите попытку.'); });
 });
+
+import { selectableServices, serviceLine, serviceSchema } from '@/lib/crm-rules';
+describe('service catalog rules', () => {
+  const direction = '11111111-1111-4111-8111-111111111111';
+  const training = { kind: 'training', direction_id: direction, name: 'Антитеррористическая защищенность', price: 2800, hours: 72, issued_documents: ['Удостоверение о повышении квалификации'] };
+  it('rejects a negative price', () => { expect(serviceSchema.safeParse({ ...training, price: -1 }).success).toBe(false); });
+  it('allows a free service with a zero price', () => { expect(serviceSchema.safeParse({ ...training, price: 0 }).success).toBe(true); });
+  it('defaults training to rubles per person and other services to a service unit', () => { expect(serviceSchema.parse(training)).toMatchObject({ currency: 'Рубль', unit: 'Человек' }); expect(serviceSchema.parse({ kind: 'other', direction_id: direction, name: 'Оценка профессиональных рисков', price: 30000 })).toMatchObject({ currency: 'Рубль', unit: 'Услуга' }); });
+  it('requires hours and an issued document for training', () => { expect(serviceSchema.safeParse({ ...training, hours: 0 }).success).toBe(false); expect(serviceSchema.safeParse({ ...training, issued_documents: [] }).success).toBe(false); });
+  it('copies name, base price, currency and unit into the document with quantity left to the manager', () => { expect(serviceLine({ name: 'Оценка рисков', price: 30000, currency: 'Рубль', unit: 'Услуга', hours: null })).toEqual({ name: 'Оценка рисков', hours: 0, quantity: 1, price: 30000, unit: 'Услуга', currency: 'Рубль' }); });
+  it('keeps archived services and archived directions out of new documents', () => { const directions = [{ id: 'a', status: 'active' }, { id: 'b', status: 'archived' }]; const services = [{ id: '1', direction_id: 'a', status: 'active' }, { id: '2', direction_id: 'a', status: 'archived' }, { id: '3', direction_id: 'b', status: 'active' }]; expect(selectableServices(directions, services).map(service => service.id)).toEqual(['1']); });
+});
