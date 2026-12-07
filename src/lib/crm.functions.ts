@@ -1,16 +1,17 @@
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
-import { publicClient, readCrm, requireAdmin } from './crm.server';
-import { clientStatuses, dealStages, documentStatuses, lineSchema, friendlyError } from './crm-rules';
+import { publicClient, readCrm, requireAdmin, requireDirectoryValue } from './crm.server';
+import { lineSchema, friendlyError } from './crm-rules';
 const text = z.string().trim().max(3000).default('');
+const directoryValue = z.string().trim().min(1, 'Выберите значение из справочника').max(120);
 const email = z.union([z.email(), z.literal('')]).default('');
 const id = z.uuid().optional();
 const assigned = { id, employee_id: z.uuid() };
-const clientInput = z.object({ entity: z.literal('client'), ...assigned, name: z.string().trim().min(1,'Укажите наименование').max(250), short_name: text, type: z.enum(['Компания','Частное лицо']), phone: z.string().max(40).default(''), email, contact_name: text, general_director: text, status: z.enum(clientStatuses), address: text, inn: z.string().max(12).default(''), kpp: z.string().max(9).default(''), ogrn: z.string().max(15).default(''), account: z.string().max(20).default(''), bank: text, bik: z.string().max(9).default(''), correspondent_account: z.string().max(20).default(''), source: text, comment: text });
-const dealInput = z.object({ entity: z.literal('deal'), ...assigned, client_id: z.uuid(), title: z.string().trim().min(1).max(250), amount: z.coerce.number().min(0).max(1e12), stage: z.enum(dealStages), close_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), comment: text });
-const taskInput = z.object({ entity: z.literal('task'), ...assigned, client_id: z.uuid().nullable(), deal_id: z.uuid().nullable(), title: z.string().trim().min(1).max(250), due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), due_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), status: z.enum(['Новая','В работе','Выполнена']), priority: z.enum(['Обычный','Высокий','Низкий']), comment: text });
-const documentInput = z.object({ entity: z.literal('document'), ...assigned, client_id: z.uuid(), deal_id: z.uuid().nullable(), kind: z.enum(['Предложение','Договор']), domain: z.enum(['training','safety']), number: z.string().trim().min(1).max(80), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), status: z.enum(documentStatuses), payment_terms: text, comment: text, items: z.array(lineSchema).min(1).max(100) });
+const clientInput = z.object({ entity: z.literal('client'), ...assigned, name: z.string().trim().min(1,'Укажите наименование').max(250), short_name: text, type: z.enum(['Компания','Частное лицо']), phone: z.string().max(40).default(''), email, contact_name: text, general_director: text, status: directoryValue, address: text, inn: z.string().max(12).default(''), kpp: z.string().max(9).default(''), ogrn: z.string().max(15).default(''), account: z.string().max(20).default(''), bank: text, bik: z.string().max(9).default(''), correspondent_account: z.string().max(20).default(''), source: z.string().trim().max(120).default(''), comment: text });
+const dealInput = z.object({ entity: z.literal('deal'), ...assigned, client_id: z.uuid(), title: z.string().trim().min(1).max(250), amount: z.coerce.number().min(0).max(1e12), stage: directoryValue, close_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), comment: text });
+const taskInput = z.object({ entity: z.literal('task'), ...assigned, client_id: z.uuid().nullable(), deal_id: z.uuid().nullable(), title: z.string().trim().min(1).max(250), due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), due_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), status: directoryValue, priority: z.enum(['Обычный','Высокий','Низкий']), comment: text });
+const documentInput = z.object({ entity: z.literal('document'), ...assigned, client_id: z.uuid(), deal_id: z.uuid().nullable(), kind: z.enum(['Предложение','Договор']), domain: z.enum(['training','safety']), number: z.string().trim().min(1).max(80), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), status: directoryValue, payment_terms: text, comment: text, items: z.array(lineSchema).min(1).max(100) });
 const contactInput = z.object({ entity: z.literal('contact'), id, client_id: z.uuid(), name: z.string().trim().min(1).max(120), phone: z.string().max(40), email, position: text });
 const interactionInput = z.object({ entity: z.literal('interaction'), id, client_id: z.uuid(), text: z.string().trim().min(1).max(3000), kind: z.enum(['Звонок','Письмо','Встреча','Заметка']) });
 export const saveSchema = z.discriminatedUnion('entity', [clientInput, dealInput, taskInput, documentInput, contactInput, interactionInput]);
@@ -23,6 +24,10 @@ export const saveRecord = createServerFn({ method: 'POST' }).middleware([require
   if ('employee_id' in data) { const employee = await db.from('employees').select('user_id').eq('id', data.employee_id).single(); if (employee.error) throw new Error('Ответственный сотрудник недоступен'); if (employee.data.user_id && employee.data.user_id !== context.userId && !supervisor) throw new Error('Можно назначить только себя'); owner = employee.data.user_id ?? context.userId; }
   if ('client_id' in data && data.client_id) { const client = await db.from('clients').select('id,demo,owner_id').eq('id', data.client_id).single(); if (client.error) throw new Error('Клиент недоступен'); if ((data.entity === 'contact' || data.entity === 'interaction') && client.data.demo) throw new Error('Демонстрационные карточки доступны только для просмотра'); if (data.entity === 'contact' || data.entity === 'interaction') owner = client.data.owner_id ?? context.userId; }
   if ('deal_id' in data && data.deal_id) { const deal = await db.from('deals').select('client_id').eq('id', data.deal_id).single(); if (deal.error || deal.data.client_id !== data.client_id) throw new Error('Сделка не относится к выбранному клиенту'); }
+  if (data.entity === 'client') await Promise.all([requireDirectoryValue(db, 'client_status', data.status), requireDirectoryValue(db, 'client_source', data.source, true)]);
+  if (data.entity === 'deal') await requireDirectoryValue(db, 'deal_stage', data.stage);
+  if (data.entity === 'task') await requireDirectoryValue(db, 'task_status', data.status);
+  if (data.entity === 'document') await requireDirectoryValue(db, 'document_status', data.status);
   const { entity, id: recordId, ...values } = data;
   const common = { owner_id: owner, demo: false, updated_at: new Date().toISOString() };
   let result;
@@ -37,8 +42,9 @@ export const saveRecord = createServerFn({ method: 'POST' }).middleware([require
   void values;
   if (result.error) { console.error('[crm] save failed', result.error.message); throw new Error(friendlyError(result.error)); } return result.data;
 });
-export const changeState = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.discriminatedUnion('entity', [z.object({ entity: z.literal('deal'), id: z.uuid(), state: z.enum(dealStages) }), z.object({ entity: z.literal('task'), id: z.uuid(), state: z.enum(['Новая','В работе','Выполнена']) }), z.object({ entity: z.literal('document'), id: z.uuid(), state: z.enum(documentStatuses) })]).parse(input)).handler(async ({ data, context }) => {
+export const changeState = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.discriminatedUnion('entity', [z.object({ entity: z.literal('deal'), id: z.uuid(), state: directoryValue }), z.object({ entity: z.literal('task'), id: z.uuid(), state: directoryValue }), z.object({ entity: z.literal('document'), id: z.uuid(), state: directoryValue })]).parse(input)).handler(async ({ data, context }) => {
   const db = context.supabase; const stamp = { updated_at: new Date().toISOString() };
+  await requireDirectoryValue(db, data.entity === 'deal' ? 'deal_stage' : data.entity === 'task' ? 'task_status' : 'document_status', data.state);
   const result = data.entity === 'deal' ? await db.from('deals').update({ stage: data.state, ...stamp }).eq('id', data.id).select('id').single() : data.entity === 'task' ? await db.from('tasks').update({ status: data.state, ...stamp }).eq('id', data.id).select('id').single() : await db.from('documents').update({ status: data.state, ...stamp }).eq('id', data.id).select('id').single();
   if (result.error) throw new Error(friendlyError(result.error)); return result.data;
 });
@@ -46,6 +52,22 @@ export const saveProfile = createServerFn({ method: 'POST' }).middleware([requir
 export const changeRole = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ user_id: z.uuid(), role: z.enum(['admin','leader','manager']) }).parse(input)).handler(async ({ data, context }) => { await requireAdmin(context.supabase, context.userId); if(data.user_id === context.userId) throw new Error('Нельзя изменить собственную роль'); const r = await context.supabase.from('user_roles').update({ role: data.role }).eq('user_id', data.user_id).select('id').single(); if(r.error) throw new Error(friendlyError(r.error)); return { success: true }; });
 export const getLogo = createServerFn({ method: 'GET' }).handler(async () => { const r = await publicClient().from('app_settings').select('logo_url').eq('id', true).maybeSingle(); return { logo: r.data?.logo_url ?? null }; });
 export const saveLogo = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ logo: z.string().max(700000).regex(/^data:image\/(png|jpeg|webp|svg\+xml);base64,/, 'Неподдерживаемый формат').nullable() }).parse(input)).handler(async ({ data, context }) => { await requireAdmin(context.supabase, context.userId); const r = await context.supabase.from('app_settings').update({ logo_url: data.logo, updated_at: new Date().toISOString() }).eq('id', true).select('id').single(); if (r.error) throw new Error(friendlyError(r.error)); return { success: true }; });
+export const directorySchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('add'), kind: z.enum(['client_status', 'deal_stage', 'task_status', 'document_status', 'client_source']), value: directoryValue }),
+  z.object({ action: z.literal('rename'), id: z.uuid(), value: directoryValue }),
+  z.object({ action: z.literal('delete'), id: z.uuid() }),
+]);
+export type DirectoryInput = z.input<typeof directorySchema>;
+export const changeDirectory = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => directorySchema.parse(input)).handler(async ({ data, context }) => {
+  await requireAdmin(context.supabase, context.userId);
+  const result = data.action === 'add'
+    ? await context.supabase.rpc('manage_directory', { _action: data.action, _kind: data.kind, _value: data.value })
+    : data.action === 'rename'
+      ? await context.supabase.rpc('manage_directory', { _action: data.action, _id: data.id, _value: data.value })
+      : await context.supabase.rpc('manage_directory', { _action: data.action, _id: data.id });
+  if (result.error) { console.error('[crm] directory change failed', result.error.message); throw new Error(friendlyError(result.error)); }
+  return { id: result.data };
+});
 export const employeeSchema = z.object({ name: z.string().trim().min(1, 'Укажите имя и фамилию').max(120), email: z.email('Укажите корректную электронную почту').max(255), job_title: z.string().trim().max(120).default('Менеджер'), role: z.enum(['admin','leader','manager']), password: z.string().min(8, 'Временный пароль должен быть не короче 8 символов').max(128) });
 // Accounts are created only here: public sign-up is disabled, so the admin check below is the single entry point for new employees.
 export const createEmployee = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => employeeSchema.parse(input)).handler(async ({ data, context }) => {

@@ -232,6 +232,31 @@ export type Database = {
           },
         ]
       }
+      directories: {
+        Row: {
+          behavior: string | null
+          id: string
+          kind: string
+          position: number
+          value: string
+        }
+        ComputedFields: never
+        Insert: {
+          behavior?: string | null
+          id?: string
+          kind: string
+          position: number
+          value: string
+        }
+        Update: {
+          behavior?: string | null
+          id?: string
+          kind?: string
+          position?: number
+          value?: string
+        }
+        Relationships: []
+      }
       documents: {
         Row: {
           client_id: string
@@ -534,6 +559,10 @@ export type Database = {
         Returns: boolean
       }
       is_supervisor: { Args: Record<PropertyKey, never>; Returns: boolean }
+      manage_directory: {
+        Args: { _action: string; _id?: string; _kind?: string; _value?: string }
+        Returns: string
+      }
     }
     Enums: {
       app_role: "admin" | "leader" | "manager"
