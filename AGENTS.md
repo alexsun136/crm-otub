@@ -35,3 +35,4 @@ use the editor.
 - Persist document positions as JSON on the document and recompute totals in a database trigger; positions share their parent document's lifecycle and access rules.
 - Use a single root auth subscriber and CRM query provider; identity transitions invalidate the router and cache without refetching protected data on sign-out.
 - Keep the shared CRM shell, forms and section views outside route files; leaf routes own their metadata and render the appropriate view.
+- Store the app logo as a data URL in the single-row app_settings table, changed only by admins via a server function; public storage buckets are blocked in this workspace.

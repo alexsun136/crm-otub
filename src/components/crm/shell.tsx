@@ -1,3 +1,5 @@
+import { useQuery } from '@tanstack/react-query';
+import { getLogo } from '@/lib/crm.functions';
 import { useState, type ReactNode } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { LayoutDashboard, Building2, GraduationCap, ShieldCheck, GitBranch, ListTodo, Users, Settings, Bell, ChevronDown, PanelLeftClose, PanelLeftOpen, LogOut, Shield, ArrowRight, CircleHelp } from 'lucide-react';
@@ -9,7 +11,8 @@ import { shortDate } from '@/lib/crm-rules';
 export const navigation = [
   { title: 'Главная', path: '/' as const, icon: LayoutDashboard }, { title: 'Контрагенты', path: '/clients' as const, icon: Building2 }, { title: 'Обучение', path: '/training' as const, icon: GraduationCap }, { title: 'Охрана труда', path: '/safety' as const, icon: ShieldCheck }, { title: 'Воронка продаж', path: '/pipeline' as const, icon: GitBranch }, { title: 'Задачи', path: '/tasks' as const, icon: ListTodo }, { title: 'Сотрудники', path: '/employees' as const, icon: Users }, { title: 'Настройки', path: '/settings' as const, icon: Settings },
 ];
-export function Brand({ compact = false }: { compact?: boolean }) { return <div className="brand"><div className="brand-mark"><Shield size={26} strokeWidth={1.7}/><span className="brand-flame"/></div>{!compact && <div><strong>Учебный центр</strong><small>«Управление Безопасности»</small></div>}</div>; }
+export const logoQuery = () => ({ queryKey: ['app-logo'], queryFn: () => getLogo(), staleTime: 300000 });
+export function Brand({ compact = false }: { compact?: boolean }) { const { data: logo } = useQuery(logoQuery()); return <div className="brand">{logo?.logo ? <img src={logo.logo} alt="Логотип" className="brand-logo"/> : <div className="brand-mark"><Shield size={26} strokeWidth={1.7}/><span className="brand-flame"/></div>}{!compact && <div><strong>Учебный центр</strong><small>«Управление Безопасности»</small></div>}</div>; }
 export function CrmShell({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false); const [mobile, setMobile] = useState(false); const { user, signOut } = useCrmAuth(); const { data } = useCrm();
   const path = useRouterState({ select: s => s.location.pathname });

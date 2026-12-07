@@ -1,0 +1,12 @@
+create table public.app_settings (id boolean primary key default true check (id), logo_url text, updated_at timestamptz not null default now());
+insert into public.app_settings (id) values (true);
+alter table public.app_settings enable row level security;
+grant select on public.app_settings to anon, authenticated;
+grant update on public.app_settings to authenticated;
+grant all on public.app_settings to service_role;
+create policy "Anyone can read app settings" on public.app_settings for select to anon, authenticated using (true);
+create policy "Admins update app settings" on public.app_settings for update to authenticated using ((select public.has_role((select auth.uid()), 'admin'))) with check ((select public.has_role((select auth.uid()), 'admin')));
+create policy "Public read branding" on storage.objects for select to anon, authenticated using (bucket_id = 'branding');
+create policy "Admins upload branding" on storage.objects for insert to authenticated with check (bucket_id = 'branding' and (select public.has_role((select auth.uid()), 'admin')));
+create policy "Admins change branding" on storage.objects for update to authenticated using (bucket_id = 'branding' and (select public.has_role((select auth.uid()), 'admin')));
+create policy "Admins delete branding" on storage.objects for delete to authenticated using (bucket_id = 'branding' and (select public.has_role((select auth.uid()), 'admin')));
