@@ -46,6 +46,7 @@ export type Database = {
           demo: boolean
           email: string
           employee_id: string
+          general_director: string
           id: string
           inn: string
           kpp: string
@@ -73,6 +74,7 @@ export type Database = {
           demo?: boolean
           email?: string
           employee_id: string
+          general_director?: string
           id?: string
           inn?: string
           kpp?: string
@@ -99,6 +101,7 @@ export type Database = {
           demo?: boolean
           email?: string
           employee_id?: string
+          general_director?: string
           id?: string
           inn?: string
           kpp?: string
