@@ -40,7 +40,7 @@ const demoDirectories: DirectoryEntry[] = demoDirectorySeed.map(([kind, value, p
 
 const demoStamp = '2026-01-12T09:00:00.000Z';
 const demoDirectionId = (index: number) => `00000000-0000-4000-9000-${String(index).padStart(12, '0')}`;
-const demoServiceDirections: ServiceDirection[] = ['Обучение', 'Охрана труда', 'Экология'].map((name, index) => ({ id: demoDirectionId(index + 1), number: index + 1, name, description: '', status: 'active', created_at: demoStamp, updated_at: demoStamp }));
+const demoServiceDirections: ServiceDirection[] = ['Обучение', 'Охрана труда', 'Экология'].map((name, index) => ({ id: demoDirectionId(index + 1), number: index + 1, name, description: '', status: 'active', parent_id: null, training: index === 0, created_at: demoStamp, updated_at: demoStamp }));
 const demoServiceSeed: ReadonlyArray<readonly [number, 'training' | 'other', string, number, number | null, string[]]> = [
   [1, 'training', 'Обучение по охране труда (программа А)', 2500, 16, ['Протокол проверки знания требований ОТ']],
   [1, 'training', 'Пожарная безопасность для руководителей', 3500, 72, ['Удостоверение о повышении квалификации']],
@@ -82,7 +82,7 @@ function makeDemoOverview(clients: CrmData['clients'], deals: CrmData['deals'], 
 export async function readCrm(db: SupabaseClient<Database>, userId: string | null): Promise<CrmData> {
   const directoriesRequest = userId ? db.from('directories').select('*').order('position').limit(500) : null;
   const overviewRequest = userId ? db.rpc('crm_overview') : null;
-  const catalogRequest = userId ? Promise.all([db.from('service_directions').select('*').order('name').limit(500), db.from('services').select('*').order('name').limit(2000)]) : null;
+  const catalogRequest = userId ? Promise.all([db.from('service_directions').select('*').order('number').limit(500), db.from('services').select('*').order('name').limit(2000)]) : null;
   const filesRequest = userId ? db.from('client_files').select('*').order('created_at', { ascending: false }).limit(1000) : null;
   const [clients, deals, tasks, documents, employees, contacts, interactions, clientContacts] = await Promise.all([
     db.from('clients').select('*').order('updated_at', { ascending: false }).limit(500),

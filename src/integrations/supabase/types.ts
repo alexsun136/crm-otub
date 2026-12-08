@@ -643,7 +643,9 @@ export type Database = {
           id: string
           name: string
           number: number
+          parent_id: string | null
           status: string
+          training: boolean
           updated_at: string
         }
         ComputedFields: never
@@ -653,7 +655,9 @@ export type Database = {
           id?: string
           name: string
           number?: never
+          parent_id?: string | null
           status?: string
+          training?: boolean
           updated_at?: string
         }
         Update: {
@@ -662,10 +666,20 @@ export type Database = {
           id?: string
           name?: string
           number?: never
+          parent_id?: string | null
           status?: string
+          training?: boolean
           updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "service_directions_parent_id_fkey"
+            columns: ["parent_id"]
+            isOneToOne: false
+            referencedRelation: "service_directions"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       services: {
         Row: {

@@ -90,6 +90,7 @@ export const catalogSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('direction_delete'), id: z.uuid() }),
   z.object({ action: z.literal('service_save'), service: serviceSchema }),
   z.object({ action: z.literal('service_delete'), id: z.uuid() }),
+  z.object({ action: z.literal('service_import'), services: z.array(serviceSchema).min(1, 'В файле нет услуг для загрузки').max(1000, 'За один раз можно загрузить не больше 1000 услуг') }),
 ]);
 export type CatalogInput = z.input<typeof catalogSchema>;
 // The service catalog is admin-only; the same rule is repeated in the table policies for direct requests.
@@ -104,15 +105,23 @@ export const changeCatalog = createServerFn({ method: 'POST' }).middleware([requ
   if (data.action === 'direction_delete') {
     const used = await db.from('services').select('id', { count: 'exact', head: true }).eq('direction_id', data.id);
     if (used.error) throw fail(used.error);
+    const children = await db.from('service_directions').select('id', { count: 'exact', head: true }).eq('parent_id', data.id);
+    if (children.error) throw fail(children.error);
+    if ((children.count ?? 0) > 0) throw new Error('В направлении есть поднаправления. Сначала удалите или перенесите их.');
     if ((used.count ?? 0) > 0) throw new Error('В направлении есть услуги. Удалите их или переведите направление в архив.');
     const result = await db.from('service_directions').delete().eq('id', data.id).select('id').single();
     if (result.error) throw fail(result.error); return { id: result.data.id };
   }
+  // The database trigger sets the card kind from the direction, so a forged kind cannot add hours or documents outside training.
+  const serviceFields = (service: z.output<typeof serviceSchema>) => ({ direction_id: service.direction_id, kind: service.kind, name: service.name, description: service.description, price: service.price, currency: service.currency, unit: service.unit, hours: service.kind === 'training' ? service.hours : null, issued_documents: service.kind === 'training' ? [...service.issued_documents] : [], characteristics: service.characteristics, status: service.status });
   if (data.action === 'service_save') {
-    const service = data.service;
-    const fields = { direction_id: service.direction_id, kind: service.kind, name: service.name, description: service.description, price: service.price, currency: service.currency, unit: service.unit, hours: service.kind === 'training' ? service.hours : null, issued_documents: service.kind === 'training' ? [...service.issued_documents] : [], characteristics: service.characteristics, status: service.status };
+    const service = data.service; const fields = serviceFields(service);
     const result = service.id ? await db.from('services').update(fields).eq('id', service.id).select('id').single() : await db.from('services').insert(fields).select('id').single();
     if (result.error) throw fail(result.error); return { id: result.data.id };
+  }
+  if (data.action === 'service_import') {
+    const result = await db.from('services').insert(data.services.map(serviceFields)).select('id');
+    if (result.error) throw fail(result.error); return { id: result.data[0]?.id ?? '' };
   }
   const result = await db.from('services').delete().eq('id', data.id).select('id').single();
   if (result.error) throw fail(result.error); return { id: result.data.id };

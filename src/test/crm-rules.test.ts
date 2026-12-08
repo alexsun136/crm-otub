@@ -107,3 +107,28 @@ describe('client cards', () => {
     expect(derivedClientFields('Индивидуальный предприниматель', { person_name: 'Иванов Дмитрий Сергеевич' })).toEqual({ name: 'Индивидуальный предприниматель Иванов Дмитрий Сергеевич', name_genitive: 'Индивидуального предпринимателя Иванова Дмитрия Сергеевича', short_name: 'ИП Иванов Д.С.' });
   });
 });
+
+import { directionLabel, orderedDirections, issuedDocumentOptions } from '@/lib/crm-rules';
+import { parseServiceImport } from '@/lib/service-import';
+describe('service sub-directions and Excel import', () => {
+  const id = (n: number) => `11111111-1111-4111-8111-${String(n).padStart(12, '0')}`;
+  const directions = [
+    { id: id(1), number: 1, name: 'Обучение', parent_id: null, training: true, status: 'active' },
+    { id: id(3), number: 3, name: 'Экология', parent_id: null, training: false, status: 'active' },
+    { id: id(5), number: 5, name: 'Экология', parent_id: id(1), training: true, status: 'active' },
+    { id: id(4), number: 4, name: 'Пожарная безопасность', parent_id: id(1), training: true, status: 'active' },
+    { id: id(6), number: 6, name: 'Старое', parent_id: null, training: false, status: 'archived' },
+  ];
+  const head = { row: 1, cells: ['Направление', 'Название', 'Описание', 'Цена', 'Часы', 'Выдаваемые документы', 'Ед. измерения'] };
+  const run = (...cells: string[][]) => parseServiceImport([head, ...cells.map((row, index) => ({ row: index + 2, cells: row }))], directions, [{ direction_id: id(4), name: 'Уже есть' }]);
+  it('offers the four new issued documents', () => { expect(issuedDocumentOptions).toEqual(expect.arrayContaining(['Протокол проверки знания, удостоверения о допуске к работам на высоте', 'Личная книжка (при необходимости)', 'Свидетельство об обучении, удостоверения установленного образца (без отметок)', 'Протокол проверки знания, удостоверения о допуске к работам в ОЗП'])); expect(issuedDocumentOptions).toHaveLength(10); });
+  it('lists sub-directions under their main direction', () => { expect(orderedDirections(directions).map(d => d.id)).toEqual([id(1), id(4), id(5), id(3), id(6)]); expect(directionLabel(directions, id(4))).toBe('Обучение / Пожарная безопасность'); });
+  it('imports a training row with hours and several issued documents', () => { const result = run(['Обучение / Пожарная безопасность', 'ПБ для руководителей', '', '3 500,50', '72', 'Сертификат; Личная книжка (при необходимости)', '']); expect(result.errors).toEqual([]); expect(result.services).toEqual([expect.objectContaining({ kind: 'training', direction_id: id(4), price: 3500.5, hours: 72, issued_documents: ['Сертификат', 'Личная книжка (при необходимости)'] })]); });
+  it('gives issued documents only to training directions', () => { const result = run(['Экология', 'x', '', '1', '', '', ''], ['Обучение / Экология', 'Эколог', '', '100', '', '', ''], ['Старое', 'y', '', '1', '', '', '']); expect(result.services).toEqual([]); expect(result.errors).toHaveLength(3); expect(result.errors[0]).toContain('несколько'); expect(result.errors[1]).toContain('Строка 3'); expect(result.errors[2]).toContain('в архиве'); });
+  it('ignores hours and documents outside training and skips services that already exist', () => { const withOther = parseServiceImport([head, { row: 2, cells: ['Старое', 'a', '', '1'] }, { row: 3, cells: ['Пожарная безопасность', 'уже есть', '', '1', '8', 'Сертификат'] }, { row: 4, cells: ['Пожарная безопасность', 'Новая', '', '0', '8', 'Нет такого'] }], directions.map(d => d.id === id(6) ? { ...d, status: 'active' } : d), [{ direction_id: id(4), name: 'Уже есть' }]); expect(withOther.services).toEqual([expect.objectContaining({ kind: 'other', name: 'a' })]); expect(withOther.skipped).toBe(1); expect(withOther.errors).toEqual(['Строка 4: выдаваемого документа «Нет такого» нет в списке']); });
+});
+import { readFileSync } from 'node:fs';
+import { readSheet } from '@/lib/xlsx';
+describe('Excel reader', () => {
+  it('reads the import template the app offers for download', () => { const rows = readSheet(new Uint8Array(readFileSync('public/downloads/shablon-uslug.xlsx'))); expect(rows[0]).toEqual({ row: 1, cells: ['Направление', 'Название', 'Описание', 'Цена', 'Часы', 'Выдаваемые документы', 'Ед. измерения'] }); expect(rows).toHaveLength(4); expect(rows[1]?.cells[3]).toBe('3500'); expect(rows[3]?.cells[0]).toBe('Охрана труда'); });
+});
