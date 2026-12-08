@@ -61,6 +61,11 @@ export const contactActionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('from_client'), client_id: z.uuid() }),
 ]);
 export type ContactAction = z.input<typeof contactActionSchema>;
+/** The person shown for a client in lists: the contact marked as primary, otherwise the first one still working there. */
+export function mainContactLink<T extends { client_id: string; is_primary: boolean; status: string }>(links: T[], clientId: string): T | undefined {
+  const own = links.filter(link => link.client_id === clientId);
+  return own.find(link => link.is_primary) ?? own.find(link => link.status === 'Действует');
+}
 /** A contact person entered while a client is being created: either a new person or an existing contact to link. */
 export const clientContactDraftSchema = z.object({ contact_id: z.uuid().optional(), name: z.string().trim().min(1, 'Укажите ФИО контактного лица').max(120), phone: z.union([z.string().trim().regex(phonePattern, phoneMessage), z.literal('')]).default(''), email: optionalEmail, position: line, status: z.enum(contactLinkStatuses, 'Статус связи: «Действует» или «Уволен»').default('Действует') });
 export type ClientContactDraft = z.output<typeof clientContactDraftSchema>;

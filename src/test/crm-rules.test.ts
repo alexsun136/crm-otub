@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clientContactDraftSchema, canAccess, directoryValues, directoryValueByBehavior, isOverdue, proposalTotal, lineSchema } from '@/lib/crm-rules';
+import { clientContactDraftSchema, mainContactLink, canAccess, directoryValues, directoryValueByBehavior, isOverdue, proposalTotal, lineSchema } from '@/lib/crm-rules';
 describe('CRM rules', () => {
   it('calculates each position by listeners and price, not hours', () => { expect(proposalTotal([{ quantity: 12, price: 2500 }, { quantity: 3, price: 1500 }])).toBe(34500); });
   it('managers only access owned records', () => { expect(canAccess('other', 'me', 'manager')).toBe(false); expect(canAccess('me', 'me', 'manager')).toBe(true); });
@@ -91,6 +91,13 @@ describe('client cards', () => {
     expect(clientContactDraftSchema.safeParse({ ...person, name: ' ' }).success).toBe(false);
     expect(clientContactDraftSchema.safeParse({ ...person, status: 'В отпуске' }).success).toBe(false);
     expect(clientContactDraftSchema.safeParse({ ...person, phone: '84951234567' }).success).toBe(false);
+  });
+  it('shows the primary contact person of a client, or the first active one when none is marked', () => {
+    const link = (contact: string, is_primary: boolean, status = 'Действует', client_id = 'a') => ({ client_id, contact, is_primary, status });
+    expect(mainContactLink([link('one', false), link('two', true), link('other', true, 'Действует', 'b')], 'a')?.contact).toBe('two');
+    expect(mainContactLink([link('fired', false, 'Уволен'), link('active', false)], 'a')?.contact).toBe('active');
+    expect(mainContactLink([link('fired', false, 'Уволен')], 'a')).toBeUndefined();
+    expect(mainContactLink([link('other', true, 'Действует', 'b')], 'a')).toBeUndefined();
   });
   it('fills the entrepreneur names for documents from the full name', () => {
     expect(derivedClientFields('Индивидуальный предприниматель', { person_name: 'Иванов Дмитрий Сергеевич' })).toEqual({ name: 'Индивидуальный предприниматель Иванов Дмитрий Сергеевич', name_genitive: 'Индивидуального предпринимателя Иванова Дмитрия Сергеевича', short_name: 'ИП Иванов Д.С.' });
