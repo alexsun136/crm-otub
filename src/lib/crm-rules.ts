@@ -56,11 +56,14 @@ const contactFields = { name: z.string().trim().min(1, 'Укажите ФИО к
 export const contactActionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('create'), client_id: z.uuid(), ...contactFields }),
   z.object({ action: z.literal('update'), client_id: z.uuid(), contact_id: z.uuid(), ...contactFields }),
-  z.object({ action: z.literal('link'), client_id: z.uuid(), contact_id: z.uuid('Выберите контакт'), position: line }),
+  z.object({ action: z.literal('link'), client_id: z.uuid(), contact_id: z.uuid('Выберите контакт'), position: line, status: z.enum(contactLinkStatuses).default('Действует') }),
   z.object({ action: z.literal('unlink'), client_id: z.uuid(), contact_id: z.uuid() }),
   z.object({ action: z.literal('from_client'), client_id: z.uuid() }),
 ]);
 export type ContactAction = z.input<typeof contactActionSchema>;
+/** A contact person entered while a client is being created: either a new person or an existing contact to link. */
+export const clientContactDraftSchema = z.object({ contact_id: z.uuid().optional(), name: z.string().trim().min(1, 'Укажите ФИО контактного лица').max(120), phone: z.union([z.string().trim().regex(phonePattern, phoneMessage), z.literal('')]).default(''), email: optionalEmail, position: line, status: z.enum(contactLinkStatuses, 'Статус связи: «Действует» или «Уволен»').default('Действует') });
+export type ClientContactDraft = z.output<typeof clientContactDraftSchema>;
 export const duplicateProbeSchema = z.object({ type: z.enum(clientTypes), inn: z.string().trim().max(12).default(''), kpp: z.string().trim().max(9).default(''), ogrn: z.string().trim().max(15).default(''), phones: z.array(z.string().max(40)).max(10).default([]), email: z.string().trim().max(250).default('') });
 export type DuplicateProbe = z.infer<typeof duplicateProbeSchema>;
 const phoneKey = (phone: string) => phone.replace(/\D/g, '').slice(-10);

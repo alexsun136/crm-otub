@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canAccess, directoryValues, directoryValueByBehavior, isOverdue, proposalTotal, lineSchema } from '@/lib/crm-rules';
+import { clientContactDraftSchema, canAccess, directoryValues, directoryValueByBehavior, isOverdue, proposalTotal, lineSchema } from '@/lib/crm-rules';
 describe('CRM rules', () => {
   it('calculates each position by listeners and price, not hours', () => { expect(proposalTotal([{ quantity: 12, price: 2500 }, { quantity: 3, price: 1500 }])).toBe(34500); });
   it('managers only access owned records', () => { expect(canAccess('other', 'me', 'manager')).toBe(false); expect(canAccess('me', 'me', 'manager')).toBe(true); });
@@ -83,6 +83,14 @@ describe('client cards', () => {
     expect(genitivePosition('Заведующий складом')).toBe('Заведующего складом');
     expect(genitivePosition('Главный бухгалтер')).toBe('Главного бухгалтера');
     expect(shortPersonName('Иванов Дмитрий Сергеевич')).toBe('Иванов Д.С.');
+  });
+  it('requires a name for a contact person and allows only the two link statuses', () => {
+    const person = { name: 'Петров Иван Сергеевич', position: 'Директор', phone: '+7 (495) 123-45-67', email: 'petrov@example.ru' };
+    expect(clientContactDraftSchema.parse(person).status).toBe('Действует');
+    expect(clientContactDraftSchema.parse({ ...person, status: 'Уволен' }).status).toBe('Уволен');
+    expect(clientContactDraftSchema.safeParse({ ...person, name: ' ' }).success).toBe(false);
+    expect(clientContactDraftSchema.safeParse({ ...person, status: 'В отпуске' }).success).toBe(false);
+    expect(clientContactDraftSchema.safeParse({ ...person, phone: '84951234567' }).success).toBe(false);
   });
   it('fills the entrepreneur names for documents from the full name', () => {
     expect(derivedClientFields('Индивидуальный предприниматель', { person_name: 'Иванов Дмитрий Сергеевич' })).toEqual({ name: 'Индивидуальный предприниматель Иванов Дмитрий Сергеевич', name_genitive: 'Индивидуального предпринимателя Иванова Дмитрия Сергеевича', short_name: 'ИП Иванов Д.С.' });

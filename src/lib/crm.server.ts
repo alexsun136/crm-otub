@@ -147,7 +147,7 @@ export async function findDuplicates(db: Db, probe: DuplicateProbe): Promise<Dup
 export async function changeContactRecord(db: Db, data: z.output<typeof contactActionSchema>) {
   const link = () => db.from('client_contacts').select('id').eq('client_id', data.client_id);
   if (data.action === 'unlink') { const removed = await db.from('client_contacts').delete().eq('client_id', data.client_id).eq('contact_id', data.contact_id).select('id').single(); if (removed.error) fail(removed.error, 'contact unlink'); return { id: data.contact_id }; }
-  if (data.action === 'link') { const added = await db.from('client_contacts').insert({ client_id: data.client_id, contact_id: data.contact_id, position: data.position }).select('id').single(); if (added.error) { if (added.error.code === '23505') throw new Error('Этот контакт уже связан с контрагентом'); fail(added.error, 'contact link'); } return { id: data.contact_id }; }
+  if (data.action === 'link') { const added = await db.from('client_contacts').insert({ client_id: data.client_id, contact_id: data.contact_id, position: data.position, status: data.status }).select('id').single(); if (added.error) { if (added.error.code === '23505') throw new Error('Этот контакт уже связан с контрагентом'); fail(added.error, 'contact link'); } return { id: data.contact_id }; }
   if (data.action === 'from_client') {
     const client = await db.from('clients').select('id,type,name,person_name,phones,email,demo').eq('id', data.client_id).single();
     if (client.error) throw new Error('Контрагент недоступен');

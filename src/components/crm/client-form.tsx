@@ -2,13 +2,13 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useMutation } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
-import { AlertTriangle, ChevronDown, LoaderCircle, Plus, X } from 'lucide-react';
+import { AlertTriangle, ChevronDown, LoaderCircle, Plus, UserPlus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { clientSchema, clientTypes, directoryValues, formatPhone, friendlyError, phoneMessage, phonePattern, type ClientType } from '@/lib/crm-rules';
+import { clientContactDraftSchema, clientSchema, clientTypes, contactLinkStatuses, directoryValues, formatPhone, friendlyError, phoneMessage, phonePattern, type ClientContactDraft, type ClientType } from '@/lib/crm-rules';
 import { derivedClientFields } from '@/lib/declension';
-import { checkClientDuplicates, saveClient } from '@/lib/crm.functions';
+import { changeContact, checkClientDuplicates, saveClient } from '@/lib/crm.functions';
 import type { Client, DuplicateMatch } from '@/lib/crm-types';
 import { useCrm } from './store';
 import { useCrmAuth } from './auth';
@@ -29,6 +29,8 @@ export function ListInput({ label, values, onChange, kind, disabled = false }: {
 
 const textFields = ['employee_id', 'status', 'source', 'comment', 'name', 'short_name', 'name_genitive', 'person_name', 'inn', 'email', 'general_director', 'director_genitive', 'director_position', 'director_position_genitive', 'acts_on_basis', 'website', 'poa_number', 'poa_date', 'poa_valid_until', 'address', 'actual_address', 'postal_address', 'kpp', 'ogrn', 'account', 'bik', 'bank', 'correspondent_account'] as const;
 const typeHints: Record<ClientType, string> = { 'Организация': 'Юридическое лицо', 'Индивидуальный предприниматель': 'ИП', 'Физическое лицо': 'Частный клиент' };
+type PersonDraft = { key: string; contact_id?: string; name: string; phone: string; email: string; position: string; status: string };
+const personSection = 'Контактное лицо';
 const isClientType = (value: string): value is ClientType => (clientTypes as readonly string[]).includes(value);
 
 function initialValues(client: Client | undefined, employee: string, status: string) {
@@ -39,7 +41,7 @@ function initialValues(client: Client | undefined, employee: string, status: str
 
 export function ClientForm({ id, onClose }: { id?: string; onClose: () => void }) {
   const { data, refresh } = useCrm(); const { user } = useCrmAuth(); const navigate = useNavigate();
-  const save = useServerFn(saveClient); const check = useServerFn(checkClientDuplicates);
+  const save = useServerFn(saveClient); const check = useServerFn(checkClientDuplicates); const callContact = useServerFn(changeContact);
   const existing = id ? data?.clients.find(client => client.id === id) : undefined;
   const statuses = directoryValues(data?.directories ?? [], 'client_status'); const sources = directoryValues(data?.directories ?? [], 'client_source');
   const ownEmployee = data?.employees.find(employee => employee.user_id === user?.id)?.id ?? data?.employees[0]?.id ?? '';
@@ -49,18 +51,26 @@ export function ClientForm({ id, onClose }: { id?: string; onClose: () => void }
   const [same, setSame] = useState(() => ({ actual: existing?.actual_same ?? false, postal: existing?.postal_same ?? false }));
   // A new card starts with only the main part open; an existing one also opens the parts that already hold data.
   const [folds, setFolds] = useState<Record<string, boolean>>(() => ({ 'Основная информация': true, 'Адреса': Boolean(existing && (existing.address || existing.actual_address || existing.postal_address)), 'Реквизиты': Boolean(existing && (existing.kpp || existing.account || existing.bik || existing.bank || existing.correspondent_account)) }));
+  const [people, setPeople] = useState<PersonDraft[]>([]); const [picking, setPicking] = useState(false); const [personSearch, setPersonSearch] = useState('');
   const [error, setError] = useState(''); const [duplicates, setDuplicates] = useState<DuplicateMatch[]>([]); const [confirmed, setConfirmed] = useState(false);
   const mutation = useMutation({
-    mutationFn: async (input: ReturnType<typeof clientSchema.parse>) => {
+    mutationFn: async ({ input, persons }: { input: ReturnType<typeof clientSchema.parse>; persons: ClientContactDraft[] }) => {
       if (!id && !confirmed) {
         const found = await check({ data: { type: input.type, inn: 'inn' in input ? input.inn : '', kpp: 'kpp' in input ? input.kpp : '', ogrn: 'ogrn' in input ? input.ogrn : '', phones: input.phones, email: input.email } });
         if (found.length) return { duplicates: found };
       }
-      return { saved: await save({ data: input }) };
+      const saved = await save({ data: input });
+      // The card already exists at this point, so a contact that fails is reported, not rolled back.
+      let missed = 0;
+      for (const person of persons) {
+        try { await callContact({ data: person.contact_id ? { action: 'link', client_id: saved.id, contact_id: person.contact_id, position: person.position, status: person.status } : { action: 'create', client_id: saved.id, name: person.name, phones: person.phone ? [person.phone] : [], emails: person.email ? [person.email] : [], position: person.position, status: person.status } }); }
+        catch { missed += 1; }
+      }
+      return { saved, missed };
     },
     onSuccess: result => {
       if ('duplicates' in result) { setDuplicates(result.duplicates); return; }
-      refresh(); toast.success(id ? 'Изменения сохранены' : 'Контрагент создан'); onClose();
+      refresh(); toast.success(id ? 'Изменения сохранены' : 'Контрагент создан'); if (result.missed) toast.error(`Не удалось добавить контактных лиц: ${result.missed}. Добавьте их на вкладке «Контакты».`); onClose();
       if (!id) void navigate({ to: '/clients/$clientId', params: { clientId: result.saved.id } });
     },
     onError: failure => setError(friendlyError(failure)),
@@ -84,10 +94,15 @@ export function ClientForm({ id, onClose }: { id?: string; onClose: () => void }
   /** Collapsible part of the form; closed parts keep their values and are still saved. */
   const section = (title: string, children: ReactNode) => <details className="form-fold" open={folds[title] ?? false} onToggle={event => { const opened = event.currentTarget.open; setFolds(current => current[title] === opened ? current : { ...current, [title]: opened }); }}><summary><ChevronDown size={15} aria-hidden="true"/>{title}</summary><div className="form-grid">{children}</div></details>;
   const auto = 'Заполняется автоматически, можно исправить';
+  const changePerson = (key: string, patch: Partial<PersonDraft>) => setPeople(current => current.map(item => item.key === key ? { ...item, ...patch } : item));
+  const chosen = new Set(people.map(person => person.contact_id));
+  const candidates = data.contacts.filter(item => !item.demo && !chosen.has(item.id) && [item.name, ...item.phones, ...item.emails].some(value => value.toLowerCase().includes(personSearch.trim().toLowerCase())));
   const submit = (event: FormEvent) => { event.preventDefault(); setError('');
     const parsed = clientSchema.safeParse({ ...Object.fromEntries(textFields.map(name => [name, ''])), ...values, type, phones: phones.map(phone => phone.trim()).filter(Boolean), actual_same: same.actual, postal_same: same.postal, ...(id ? { id } : {}) });
-    if (!parsed.success) { setFolds({ 'Основная информация': true, 'Адреса': true, 'Реквизиты': true }); setError([...new Set(parsed.error.issues.map(issue => issue.message))].join('; ')); return; }
-    mutation.mutate(parsed.data);
+    const persons = id ? [] : people.map(({ key: _key, ...person }) => clientContactDraftSchema.safeParse(person));
+    const issues = [...(parsed.success ? [] : parsed.error.issues), ...persons.flatMap(person => person.success ? [] : person.error.issues)];
+    if (!parsed.success || issues.length) { setFolds({ 'Основная информация': true, 'Адреса': true, 'Реквизиты': true, [personSection]: true }); setError([...new Set(issues.map(issue => issue.message))].join('; ')); return; }
+    mutation.mutate({ input: parsed.data, persons: persons.flatMap(person => person.success ? [person.data] : []) });
   };
   return <><DialogTitle>{id ? 'Редактирование контрагента' : 'Новый контрагент'}</DialogTitle><DialogDescription>Выберите тип контрагента — от него зависит набор полей</DialogDescription>
     {existing?.demo && <div className="form-error">Демонстрационная запись доступна только для просмотра.</div>}
@@ -141,6 +156,24 @@ export function ClientForm({ id, onClose }: { id?: string; onClose: () => void }
           {field('bik', 'БИК', { digits: 9 })}
           {field('bank', 'Наименование банка')}
           {field('correspondent_account', 'Корреспондентский счёт', { digits: 20 })}
+        </>)}
+        {!id && section(personSection, <>
+          {people.length === 0 && !picking && <p className="form-notice full">Контактных лиц пока нет. Создайте новое или выберите из уже существующих контактов.</p>}
+          {people.map((person, index) => <fieldset className="person-draft" key={person.key} aria-label={`Контактное лицо ${index + 1}`}>
+            <div className="person-draft-head"><strong>{person.contact_id ? 'Существующий контакт' : 'Новый контакт'}</strong><Button type="button" size="icon" variant="ghost" title="Убрать" aria-label={`Убрать контактное лицо ${index + 1}`} onClick={() => setPeople(current => current.filter(item => item.key !== person.key))}><X size={14}/></Button></div>
+            <div className="form-grid">
+              <label className="form-field full">ФИО *<input className="field-input" value={person.name} maxLength={120} disabled={!!person.contact_id} onChange={event => changePerson(person.key, { name: event.target.value })}/></label>
+              <label className="form-field">Должность<input className="field-input" value={person.position} maxLength={250} onChange={event => changePerson(person.key, { position: event.target.value })}/></label>
+              <label className="form-field">Статус связи<select className="field-input" value={person.status} onChange={event => changePerson(person.key, { status: event.target.value })}>{contactLinkStatuses.map(option => <option key={option} value={option}>{option}</option>)}</select></label>
+              <label className="form-field">Телефон<input className="field-input" type="tel" inputMode="tel" placeholder="+7 (000) 000-00-00" maxLength={18} value={person.phone} disabled={!!person.contact_id} aria-invalid={!person.contact_id && person.phone !== '' && !phonePattern.test(person.phone)} onChange={event => changePerson(person.key, { phone: formatPhone(event.target.value) })}/></label>
+              <label className="form-field">E-mail<input className="field-input" type="email" inputMode="email" placeholder="name@example.ru" maxLength={250} value={person.email} disabled={!!person.contact_id} onChange={event => changePerson(person.key, { email: event.target.value })}/></label>
+            </div>
+          </fieldset>)}
+          {picking && <div className="person-draft"><div className="person-draft-head"><strong>Выберите контакт</strong><Button type="button" size="icon" variant="ghost" title="Закрыть" aria-label="Закрыть выбор контакта" onClick={() => setPicking(false)}><X size={14}/></Button></div>
+            <div className="form-grid"><label className="form-field full">Поиск<input className="field-input" value={personSearch} placeholder="ФИО, телефон или почта" onChange={event => setPersonSearch(event.target.value)}/></label>
+              <div className="form-field full"><div className="pick-list" role="listbox" aria-label="Существующие контакты">{candidates.slice(0, 30).map(item => <button type="button" role="option" aria-selected={false} key={item.id} onClick={() => { setPeople(current => [...current, { key: item.id, contact_id: item.id, name: item.name, phone: item.phones[0] ?? '', email: item.emails[0] ?? '', position: '', status: contactLinkStatuses[0] }]); setPicking(false); setPersonSearch(''); }}><strong>{item.name}</strong><small>{[item.phones[0], item.emails[0]].filter(Boolean).join(' · ') || 'без контактов'}</small></button>)}{!candidates.length && <p className="tab-empty">Подходящих контактов нет.</p>}</div></div></div>
+          </div>}
+          <div className="person-actions"><Button type="button" variant="outline" size="sm" onClick={() => setPeople(current => [...current, { key: crypto.randomUUID(), name: '', phone: '', email: '', position: '', status: contactLinkStatuses[0] }])}><Plus size={14}/>Создать новый контакт</Button><Button type="button" variant="outline" size="sm" onClick={() => setPicking(true)}><UserPlus size={14}/>Добавить существующий</Button></div>
         </>)}
         <label className="form-field full">Комментарий<textarea className="field-input" value={values['comment'] ?? ''} maxLength={3000} onChange={event => update('comment', event.target.value)}/></label>
       </div>

@@ -334,3 +334,5 @@ h1,h2,h3,p { margin: 0; }
 @media(min-width:1600px) { .crm-content { padding-top: 32px; } }
 @media(max-width:900px) { .sidebar-toggle { display: none; } }
 @media(max-width:600px) { .crm-header { height: 52px; padding: 0 16px; }.crm-content { padding: 20px 16px; }.crm-footer { padding: 14px 16px; } }
+
+.person-draft { grid-column:1/-1; border:1px solid var(--border); border-radius:7px; padding:0; margin:0; min-width:0; background:color-mix(in oklch,var(--background) 55%,var(--card)); }.form-fold .person-draft .form-grid { padding:4px 12px 14px; }.person-draft-head { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 6px 0 12px; font-size:11px; color:var(--muted-foreground); }.person-actions { grid-column:1/-1; display:flex; gap:8px; flex-wrap:wrap; }
