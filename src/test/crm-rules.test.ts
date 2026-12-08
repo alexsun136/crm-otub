@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clientContactDraftSchema, mainContactLink, canAccess, directoryValues, directoryValueByBehavior, isOverdue, proposalTotal, lineSchema } from '@/lib/crm-rules';
+import { clientContactDraftSchema, fullDate, mainContactLink, canAccess, directoryValues, directoryValueByBehavior, isOverdue, proposalTotal, lineSchema } from '@/lib/crm-rules';
 describe('CRM rules', () => {
   it('calculates each position by listeners and price, not hours', () => { expect(proposalTotal([{ quantity: 12, price: 2500 }, { quantity: 3, price: 1500 }])).toBe(34500); });
   it('managers only access owned records', () => { expect(canAccess('other', 'me', 'manager')).toBe(false); expect(canAccess('me', 'me', 'manager')).toBe(true); });
@@ -98,6 +98,10 @@ describe('client cards', () => {
     expect(mainContactLink([link('fired', false, 'Уволен'), link('active', false)], 'a')?.contact).toBe('active');
     expect(mainContactLink([link('fired', false, 'Уволен')], 'a')).toBeUndefined();
     expect(mainContactLink([link('other', true, 'Действует', 'b')], 'a')).toBeUndefined();
+  });
+  it('shows the creation date as дд.мм.гггг in Moscow time', () => {
+    expect(fullDate('2026-12-08T08:45:00Z')).toBe('08.12.2026');
+    expect(fullDate('2026-03-04T22:30:00Z')).toBe('05.03.2026');
   });
   it('fills the entrepreneur names for documents from the full name', () => {
     expect(derivedClientFields('Индивидуальный предприниматель', { person_name: 'Иванов Дмитрий Сергеевич' })).toEqual({ name: 'Индивидуальный предприниматель Иванов Дмитрий Сергеевич', name_genitive: 'Индивидуального предпринимателя Иванова Дмитрия Сергеевича', short_name: 'ИП Иванов Д.С.' });

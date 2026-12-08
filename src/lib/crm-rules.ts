@@ -87,6 +87,8 @@ export function duplicateClients<T extends { inn: string; kpp: string; ogrn: str
 }
 export const money = (value: number) => new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 }).format(value);
 export const shortDate = (value: string) => new Date(value).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+/** Date as дд.мм.гггг in Moscow time, the same on the server and in every browser. */
+export const fullDate = (value: string) => new Date(value).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Moscow' });
 export const todayDate = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Moscow' });
 export const pageHead = (title: string) => ({ meta: [{ title: `${title} · Управление Безопасности` }, { name: 'description', content: `${title} — CRM учебного центра «Управление Безопасности».` }, { property: 'og:title', content: `${title} · Управление Безопасности` }, { property: 'og:description', content: `Рабочее пространство учебного центра: ${title.toLowerCase()}.` }, { property: 'og:type', content: 'website' }, { name: 'twitter:card', content: 'summary_large_image' }] });
 export const roleNames = { admin: 'Администратор', leader: 'Руководитель', manager: 'Менеджер' } as const;
