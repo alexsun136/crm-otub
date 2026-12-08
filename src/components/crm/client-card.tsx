@@ -2,7 +2,7 @@ import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, getRouteApi } from '@tanstack/react-router';
 import { useMutation } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
-import { ArrowLeft, Briefcase, Building2, Download, FileText, Link2, ListTodo, LoaderCircle, MessageSquare, Paperclip, Pencil, Plus, Star, Trash2, Unlink, Upload, User, UserPlus } from 'lucide-react';
+import { ArrowLeft, Briefcase, Building2, ChevronDown, Download, FileText, Link2, ListTodo, LoaderCircle, MessageSquare, Paperclip, Pencil, Plus, Star, Trash2, Unlink, Upload, User, UserPlus } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -21,6 +21,8 @@ const fileSize = (bytes: number) => bytes < 1024 * 1024 ? `${Math.max(1, Math.ro
 type Row = [label: string, value: ReactNode];
 const Fields = ({ rows }: { rows: Row[] }) => <dl className="detail-fields">{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}</dl>;
 const Lines = ({ values }: { values: string[] }) => values.length ? <>{values.map(value => <span className="block" key={value}>{value}</span>)}</> : null;
+/** Collapsible block of the card; the browser keeps the open state, `open` is only the starting one. */
+const Fold = ({ title, open, children }: { title: string; open: boolean; children: ReactNode }) => <details className="fold" open={open}><summary><ChevronDown size={16} aria-hidden="true"/>{title}</summary><div className="fold-body">{children}</div></details>;
 const Nothing = ({ text }: { text: string }) => <p className="tab-empty">{text}</p>;
 type ContactMode = { mode: 'create' } | { mode: 'link' } | { mode: 'edit'; contactId: string };
 
@@ -41,7 +43,7 @@ export function ClientCard({ data, id, open, preview }: { data: CrmData; id: str
   const files = data.files.filter(file => file.client_id === id);
   const deals = data.deals.filter(deal => deal.client_id === id); const tasks = data.tasks.filter(task => task.client_id === id);
   const employee = data.employees.find(item => item.id === client.employee_id)?.name;
-  const tabs: [string, string, number | null][] = [['main', 'Основная информация', null], ['addresses', 'Адреса', null], ...(client.type === 'Физическое лицо' ? [] : [['requisites', 'Реквизиты', null] as [string, string, null]]), ['contacts', 'Контакты', contacts.length], ['proposals', 'Коммерческие предложения', proposals.length], ['history', 'История', history.length], ['files', 'Файлы', files.length], ['work', 'Сделки, договоры и задачи', deals.length + contracts.length + tasks.length]];
+  const tabs: [string, string, number | null][] = [['main', 'Сведения', null], ['contacts', 'Контакты', contacts.length], ['proposals', 'Коммерческие предложения', proposals.length], ['history', 'История', history.length], ['files', 'Файлы', files.length], ['work', 'Сделки, договоры и задачи', deals.length + contracts.length + tasks.length]];
   const current = tabs.some(([key]) => key === tab) ? tab : 'main';
   const phones = <Lines values={client.phones}/>;
   const common: Row[] = [['Статус', <Status value={client.status}/>], ['Дата создания', fullDate(client.created_at)]];
@@ -63,9 +65,11 @@ export function ClientCard({ data, id, open, preview }: { data: CrmData; id: str
       <dl className="client-header-facts"><div><dt>ID клиента</dt><dd>№ {client.number}</dd></div><div><dt>Ответственный менеджер</dt><dd>{employee || '—'}</dd></div><div><dt>Источник обращений</dt><dd>{client.source || '—'}</dd></div></dl>
     </div>
     <div className="tabs-bar scroll" role="tablist">{tabs.map(([key, label, count]) => <Button key={key} role="tab" aria-selected={current === key} variant="ghost" className={current === key ? 'selected' : ''} onClick={() => void navigate({ search: { tab: key }, replace: true })}>{label}{count ? <b>{count}</b> : null}</Button>)}</div>
-    {current === 'main' && <section className="detail-section"><Fields rows={main}/>{client.comment && <div className="mt-6"><h2>Комментарий</h2><p className="text-sm leading-7 whitespace-pre-wrap">{client.comment}</p></div>}</section>}
-    {current === 'addresses' && <section className="detail-section"><Fields rows={addresses}/></section>}
-    {current === 'requisites' && <section className="detail-section"><Fields rows={requisites}/></section>}
+    {current === 'main' && <section className="detail-section fold-list">
+      <Fold title="Основная информация" open={tab !== 'addresses' && tab !== 'requisites'}><Fields rows={main}/>{client.comment && <div className="mt-6"><h2>Комментарий</h2><p className="text-sm leading-7 whitespace-pre-wrap">{client.comment}</p></div>}</Fold>
+      <Fold title="Адреса" open={tab === 'addresses'}><Fields rows={addresses}/></Fold>
+      {client.type !== 'Физическое лицо' && <Fold title="Реквизиты" open={tab === 'requisites'}><Fields rows={requisites}/></Fold>}
+    </section>}
     {current === 'contacts' && <section>
       <div className="heading-actions mb-5"><Button variant="outline" size="sm" disabled={locked} onClick={() => setContactForm({ mode: 'create' })}><UserPlus/>Создать контакт</Button><Button variant="outline" size="sm" disabled={locked} onClick={() => setContactForm({ mode: 'link' })}><Link2/>Добавить существующий</Button>{!organisation && !personContact && <Button variant="outline" size="sm" disabled={locked || contactAction.isPending} onClick={() => contactAction.mutate({ action: 'from_client', client_id: id })}><User/>Создать контакт из контрагента</Button>}</div>
       {contacts.length ? <div className="table-wrap"><table className="crm-table"><thead><tr><th>ФИО</th><th>Должность</th><th>Телефон</th><th>Электронная почта</th><th>Основной контакт</th><th>Статус связи</th><th/></tr></thead><tbody>{contacts.map(({ link, contact }) => <tr key={link.id}>
