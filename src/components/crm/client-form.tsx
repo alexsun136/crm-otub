@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useMutation } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
-import { AlertTriangle, LoaderCircle, Plus, X } from 'lucide-react';
+import { AlertTriangle, ChevronDown, LoaderCircle, Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -47,6 +47,8 @@ export function ClientForm({ id, onClose }: { id?: string; onClose: () => void }
   const [values, setValues] = useState(() => initialValues(existing, ownEmployee, statuses[0] ?? 'Новый'));
   const [phones, setPhones] = useState<string[]>(() => existing?.phones ?? []);
   const [same, setSame] = useState(() => ({ actual: existing?.actual_same ?? false, postal: existing?.postal_same ?? false }));
+  // A new card starts with only the main part open; an existing one also opens the parts that already hold data.
+  const [folds, setFolds] = useState<Record<string, boolean>>(() => ({ 'Основная информация': true, 'Адреса': Boolean(existing && (existing.address || existing.actual_address || existing.postal_address)), 'Реквизиты': Boolean(existing && (existing.kpp || existing.account || existing.bik || existing.bank || existing.correspondent_account)) }));
   const [error, setError] = useState(''); const [duplicates, setDuplicates] = useState<DuplicateMatch[]>([]); const [confirmed, setConfirmed] = useState(false);
   const mutation = useMutation({
     mutationFn: async (input: ReturnType<typeof clientSchema.parse>) => {
@@ -79,11 +81,12 @@ export function ClientForm({ id, onClose }: { id?: string; onClose: () => void }
     {options.hint && <small className="field-hint">{options.hint}</small>}</label>;
   const select = (name: string, label: string, options: { value: string; label: string }[], required = false) => <label className="form-field">{label}{required ? ' *' : ''}<select className="field-input" name={name} value={values[name] ?? ''} required={required} onChange={event => update(name, event.target.value)}><option value="">Не выбрано</option>{options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>;
   const address = (name: 'actual_address' | 'postal_address', label: string, key: 'actual' | 'postal') => { const copied = organisation && same[key]; return <div className="form-field full"><span className="address-label"><label htmlFor={`client-${name}`}>{label}</label>{organisation && <label className="same-check"><input type="checkbox" checked={same[key]} onChange={event => setSame(current => ({ ...current, [key]: event.target.checked }))}/>совпадает с юридическим</label>}</span><input id={`client-${name}`} className="field-input" disabled={copied} maxLength={500} value={copied ? values['address'] ?? '' : values[name] ?? ''} onChange={event => update(name, event.target.value)}/></div>; };
-  const section = (title: string, children: ReactNode) => <><div className="form-subtitle">{title}</div>{children}</>;
+  /** Collapsible part of the form; closed parts keep their values and are still saved. */
+  const section = (title: string, children: ReactNode) => <details className="form-fold" open={folds[title] ?? false} onToggle={event => { const opened = event.currentTarget.open; setFolds(current => current[title] === opened ? current : { ...current, [title]: opened }); }}><summary><ChevronDown size={15} aria-hidden="true"/>{title}</summary><div className="form-grid">{children}</div></details>;
   const auto = 'Заполняется автоматически, можно исправить';
   const submit = (event: FormEvent) => { event.preventDefault(); setError('');
-    const parsed = clientSchema.safeParse({ ...values, type, phones: phones.map(phone => phone.trim()).filter(Boolean), actual_same: same.actual, postal_same: same.postal, ...(id ? { id } : {}) });
-    if (!parsed.success) { setError([...new Set(parsed.error.issues.map(issue => issue.message))].join('; ')); return; }
+    const parsed = clientSchema.safeParse({ ...Object.fromEntries(textFields.map(name => [name, ''])), ...values, type, phones: phones.map(phone => phone.trim()).filter(Boolean), actual_same: same.actual, postal_same: same.postal, ...(id ? { id } : {}) });
+    if (!parsed.success) { setFolds({ 'Основная информация': true, 'Адреса': true, 'Реквизиты': true }); setError([...new Set(parsed.error.issues.map(issue => issue.message))].join('; ')); return; }
     mutation.mutate(parsed.data);
   };
   return <><DialogTitle>{id ? 'Редактирование контрагента' : 'Новый контрагент'}</DialogTitle><DialogDescription>Выберите тип контрагента — от него зависит набор полей</DialogDescription>
