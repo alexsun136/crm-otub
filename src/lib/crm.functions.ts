@@ -1,7 +1,7 @@
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
-import { publicClient, readCrm, requireAdmin, requireDirectoryValue, saveClientRecord, findDuplicates, changeContactRecord, storeClientFile, clientFileAction } from './crm.server';
+import { publicClient, readCrm, requireAdmin, requireDirectoryValue, saveClientRecord, findDuplicates, changeContactRecord, storeClientFile, clientFileAction, saveTemplateRecord, templateAction, generateProposal, proposalFileUrl } from './crm.server';
 import { lineSchema, friendlyError, directionSchema, serviceSchema, clientSchema, contactActionSchema, duplicateProbeSchema } from './crm-rules';
 const text = z.string().trim().max(3000).default('');
 const directoryValue = z.string().trim().min(1, 'Выберите значение из справочника').max(120);
@@ -10,7 +10,7 @@ const id = z.uuid().optional();
 const assigned = { id, employee_id: z.uuid() };
 const dealInput = z.object({ entity: z.literal('deal'), ...assigned, client_id: z.uuid(), contact_id: z.uuid().nullable().default(null), title: z.string().trim().min(1).max(250), amount: z.coerce.number().min(0).max(1e12), stage: directoryValue, close_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), comment: text });
 const taskInput = z.object({ entity: z.literal('task'), ...assigned, client_id: z.uuid().nullable(), deal_id: z.uuid().nullable(), title: z.string().trim().min(1).max(250), due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), due_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), status: directoryValue, priority: z.enum(['Обычный','Высокий','Низкий']), comment: text });
-const documentInput = z.object({ entity: z.literal('document'), ...assigned, client_id: z.uuid(), deal_id: z.uuid().nullable(), contact_id: z.uuid().nullable().default(null), kind: z.enum(['Предложение','Договор']), domain: z.enum(['training','safety']), number: z.string().trim().min(1).max(80), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), status: directoryValue, payment_terms: text, comment: text, items: z.array(lineSchema).min(1).max(100) });
+const documentInput = z.object({ entity: z.literal('document'), ...assigned, client_id: z.uuid(), deal_id: z.uuid().nullable(), contact_id: z.uuid().nullable().default(null), kind: z.enum(['Предложение','Договор']), domain: z.enum(['training','safety']), template_id: z.uuid().nullable().default(null), valid_days: z.coerce.number().int('Срок действия — целое число дней').min(1, 'Срок действия — не меньше 1 дня').max(3650).default(60), vat_text: z.string().trim().max(200).default('в том числе НДС 5%'), number: z.string().trim().max(80).default(''), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), status: directoryValue, payment_terms: text, comment: text, items: z.array(lineSchema).min(1).max(100) });
 const interactionInput = z.object({ entity: z.literal('interaction'), id, client_id: z.uuid(), text: z.string().trim().min(1).max(3000), kind: z.enum(['Звонок','Письмо','Встреча','Заметка']) });
 export const saveSchema = z.discriminatedUnion('entity', [dealInput, taskInput, documentInput, interactionInput]);
 export type SaveInput = z.input<typeof saveSchema>;
@@ -25,14 +25,19 @@ export const saveRecord = createServerFn({ method: 'POST' }).middleware([require
   if ('deal_id' in data && data.deal_id) { const deal = await db.from('deals').select('client_id').eq('id', data.deal_id).single(); if (deal.error || deal.data.client_id !== data.client_id) throw new Error('Сделка не относится к выбранному клиенту'); }
   if (data.entity === 'deal') await requireDirectoryValue(db, 'deal_stage', data.stage);
   if (data.entity === 'task') await requireDirectoryValue(db, 'task_status', data.status);
-  if (data.entity === 'document') await requireDirectoryValue(db, 'document_status', data.status);
+  if (data.entity === 'document') {
+    await requireDirectoryValue(db, 'document_status', data.status);
+    // A proposal gets its number from the database; only a contract number is typed by hand.
+    if (data.kind === 'Договор' && !data.number) throw new Error('Укажите номер договора');
+    if (data.template_id) { const template = await db.from('document_templates').select('category,domains').eq('id', data.template_id).maybeSingle(); if (template.error || !template.data || template.data.category !== data.kind || !template.data.domains.includes(data.domain)) throw new Error('Шаблон не подходит для этого документа'); }
+  }
   const { entity, id: recordId, ...values } = data;
   const common = { owner_id: owner, demo: false, updated_at: new Date().toISOString() };
   let result;
   switch (entity) {
     case 'deal': { const v = dealInput.parse(data); const { entity: _e, id: _i, ...fields } = v; result = recordId ? await db.from('deals').update({ ...fields, ...common }).eq('id', recordId).select('id').single() : await db.from('deals').insert({ ...fields, ...common }).select('id').single(); break; }
     case 'task': { const v = taskInput.parse(data); const { entity: _e, id: _i, ...fields } = v; result = recordId ? await db.from('tasks').update({ ...fields, ...common }).eq('id', recordId).select('id').single() : await db.from('tasks').insert({ ...fields, ...common }).select('id').single(); break; }
-    case 'document': { const v = documentInput.parse(data); const { entity: _e, id: _i, ...fields } = v; result = recordId ? await db.from('documents').update({ ...fields, ...common }).eq('id', recordId).select('id').single() : await db.from('documents').insert({ ...fields, ...common }).select('id').single(); break; }
+    case 'document': { const v = documentInput.parse(data); const { entity: _e, id: _i, ...rest } = v; const fields = { ...rest, number: rest.number || 'авто' }; result = recordId ? await db.from('documents').update({ ...fields, ...common }).eq('id', recordId).select('id').single() : await db.from('documents').insert({ ...fields, ...common }).select('id').single(); break; }
     case 'interaction': { const v = interactionInput.parse(data); const { entity: _e, id: _i, ...fields } = v; result = await db.from('interactions').insert({ ...fields, owner_id: owner }).select('id').single(); if (!result.error) await db.from('clients').update({ last_contact: new Date().toISOString().slice(0,10) }).eq('id', fields.client_id); break; }
   }
   void values;
@@ -138,3 +143,19 @@ export const uploadClientFile = createServerFn({ method: 'POST' }).middleware([r
   return { clientId, file };
 }).handler(({ data, context }) => storeClientFile(context.supabase, context.userId, data.clientId, data.file));
 export const changeClientFile = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ action: z.enum(['url', 'delete']), id: z.uuid() }).parse(input)).handler(({ data, context }) => clientFileAction(context.supabase, data.action, data.id));
+
+export const templateSchema = z.object({ id: z.uuid().optional(), name: z.string().trim().min(1, 'Укажите название шаблона').max(200), description: z.string().trim().max(1000).default(''), category: z.enum(['Предложение', 'Договор']), domains: z.array(z.enum(['training', 'safety'])).min(1, 'Выберите хотя бы один раздел'), status: z.enum(['draft', 'active', 'archived']), required_vars: z.array(z.string().max(60)).max(60).default([]), file_name_pattern: z.string().trim().max(200).default('') });
+export type TemplateFields = z.input<typeof templateSchema>;
+const maxTemplateSize = 20 * 1024 * 1024;
+export const saveTemplate = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => {
+  if (!(input instanceof FormData)) throw new Error('Заполните карточку шаблона');
+  let raw: unknown; try { raw = JSON.parse(String(input.get('fields') ?? '')); } catch { throw new Error('Заполните карточку шаблона'); }
+  const parsed = templateSchema.safeParse(raw); if (!parsed.success) throw new Error(parsed.error.issues.map(issue => issue.message).join('; '));
+  const file = input.get('file'); const upload = file instanceof File && file.size > 0 ? file : null;
+  if (upload && upload.size > maxTemplateSize) throw new Error('Файл больше 20 МБ');
+  if (upload && !/\.docx$/i.test(upload.name)) throw new Error('Загрузите документ Word в формате .docx');
+  return { ...parsed.data, file: upload };
+}).handler(({ data, context }) => saveTemplateRecord(context.supabase, context.userId, data));
+export const changeTemplate = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ action: z.enum(['url', 'delete']), id: z.uuid() }).parse(input)).handler(({ data, context }) => templateAction(context.supabase, context.userId, data.action, data.id));
+export const generateDocument = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ id: z.uuid() }).parse(input)).handler(({ data, context }) => generateProposal(context.supabase, context.userId, data.id));
+export const documentFileLink = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ id: z.uuid() }).parse(input)).handler(({ data, context }) => proposalFileUrl(context.supabase, data.id));

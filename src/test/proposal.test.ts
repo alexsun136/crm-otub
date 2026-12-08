@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest';
+import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
+import { fillXml, findVariables, inspectTemplate, fillDocx, fillFileName } from '@/lib/docx-template';
+import { proposalValues, missingProposalData, missingMessage, validityText, type ProposalSource } from '@/lib/proposal';
+
+const p = (...runs: string[]) => `<w:p><w:pPr/>${runs.map(t => `<w:r><w:t>${t}</w:t></w:r>`).join('')}</w:p>`;
+const row = (...cells: string[]) => `<w:tr>${cells.map(c => `<w:tc><w:tcPr/>${c}</w:tc>`).join('')}</w:tr>`;
+const body = (inner: string) => `<w:document><w:body>${inner}</w:body></w:document>`;
+const source: ProposalSource = {
+  number: 'КП-2026/0001', date: '2026-12-08', validDays: 60, vat: 'в том числе НДС 5%', extra: '',
+  lines: [{ name: 'Охрана труда', doc: 'Удостоверение', hours: 40, quantity: 3, price: 2200 }, { name: 'Пожарная безопасность', doc: 'Удостоверение', hours: 16, quantity: 2, price: 1500.5 }],
+  client: { name: 'Общество с ограниченной ответственностью «Ромашка»', short_name: 'ООО «Ромашка»', inn: '5003136305' },
+  contact: { name: 'Иванов Иван Иванович', phone: '+7 (900) 000-00-00', email: 'ivanov@example.ru', position: 'Директор' },
+  manager: { name: 'Кулаков Павел Андреевич', job_title: 'Ведущий менеджер', phone: '+7 (499) 500-38-60', email: 'sale@example.ru' },
+};
+
+describe('переменные шаблона Word', () => {
+  it('находит переменную, разбитую Word на несколько фрагментов, и с пробелами внутри', () => {
+    expect(findVariables(body(p('Получатель: {{', 'org.', 'name}}') + p('{{ manager. dolzhnost }}')))).toEqual(['org.name', 'manager.dolzhnost']);
+  });
+  it('подставляет значение и экранирует спецсимволы', () => {
+    const out = fillXml(body(p('N {{kp.', 'number}} от ', '{{kp.date}}')), { 'kp.number': 'КП-1 <&>', 'kp.date': '08.12.2026' }, []);
+    expect(out.replace(/<[^>]+>/g, '')).toBe('N КП-1 &lt;&amp;&gt; от 08.12.2026');
+  });
+  it('повторяет строку таблицы для каждой позиции', () => {
+    const xml = body(`<w:tbl>${row(p('Программа'), p('Сумма'))}${row(p('{{poz.number}}. {{poz.name}}'), p('{{poz.summa}}'))}${row(p('Итого'), p('{{kp.itogo}}'))}</w:tbl>`);
+    const { values, rows } = proposalValues(source); const out = fillXml(xml, values, rows);
+    expect(out.match(/<w:tr>/g)).toHaveLength(4);
+    expect(out.replace(/<[^>]+>/g, '|').replace(/\|+/g, '|')).toBe('|Программа|Сумма|1. Охрана труда|6 600|2. Пожарная безопасность|3 001|Итого|9 601|');
+  });
+  it('скрывает абзац, в котором была только пустая необязательная переменная, но не единственный абзац ячейки', () => {
+    const out = fillXml(body(p('Текст') + p('{{kp.dop}}') + `<w:tbl>${row(p('{{cont.tel}}'))}</w:tbl>`), { 'kp.dop': '', 'cont.tel': '' }, []);
+    expect(out.match(/<w:p>/g)).toHaveLength(2);
+  });
+  it('сообщает о неизвестной переменной при загрузке', () => {
+    const file = zipSync({ 'word/document.xml': strToU8(body(p('{{cont.name}} {{org.name}}'))) });
+    const check = inspectTemplate(file);
+    expect(check.ok).toBe(false); expect(check.error).toBe('Переменная {{cont.name}} не найдена');
+    expect(inspectTemplate(strToU8('не архив')).ok).toBe(false);
+  });
+  it('заполняет файл целиком и не трогает остальные части', () => {
+    const file = zipSync({ 'word/document.xml': strToU8(body(p('{{org.name}}'))), 'word/media/a.png': new Uint8Array([1, 2, 3]) });
+    const parts = unzipSync(fillDocx(file, { 'org.name': 'ООО «Ромашка»' }, []));
+    expect(strFromU8(parts['word/document.xml']!)).toContain('ООО «Ромашка»'); expect([...parts['word/media/a.png']!]).toEqual([1, 2, 3]);
+  });
+  it('собирает имя файла без запрещённых символов', () => {
+    expect(fillFileName('{{kp.number}} {{org.name}}', { 'kp.number': 'КП-2026/0001', 'org.name': 'ООО "Ромашка"' }, 'КП')).toBe('КП-2026-0001 ООО -Ромашка-');
+  });
+});
+
+describe('данные коммерческого предложения', () => {
+  it('сумма позиции = цена × слушатели, итог = сумма позиций', () => {
+    const { values, rows } = proposalValues(source);
+    expect(rows[0]?.['poz.summa']).toBe('6 600'); expect(rows[1]?.['poz.summa']).toBe('3 001'); expect(values['kp.itogo']).toBe('9 601');
+  });
+  it('подставляет сокращённое наименование, дату дд.мм.гггг и срок действия', () => {
+    const { values } = proposalValues(source);
+    expect(values['org.name']).toBe('ООО «Ромашка»'); expect(values['kp.date']).toBe('08.12.2026'); expect(values['kp.srok']).toBe('60 календарных дней');
+    expect(validityText(1)).toBe('1 календарный день'); expect(validityText(32)).toBe('32 календарных дня');
+  });
+  it('перечисляет недостающие данные понятным текстом', () => {
+    const broken: ProposalSource = { ...source, contact: null, manager: { ...source.manager!, phone: '' }, lines: [source.lines[0]!, { ...source.lines[1]!, quantity: 0 }] };
+    const missing = missingProposalData(broken, ['cont.fio', 'poz.kolichestvo', 'manager.tel']);
+    expect(missingMessage(missing)).toBe('Невозможно сформировать КП: не указаны количество слушателей в позиции № 2, получатель (контактное лицо) и телефон менеджера.');
+  });
+  it('требует хотя бы одну программу и пропускает полные данные', () => {
+    expect(missingProposalData({ ...source, lines: [] }, [])).toEqual(['хотя бы одна программа']);
+    expect(missingProposalData(source, ['cont.fio', 'manager.tel', 'poz.chas', 'poz.doc'])).toEqual([]);
+  });
+});

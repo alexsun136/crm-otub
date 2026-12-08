@@ -134,6 +134,13 @@
       "when": 1796729547598,
       "tag": "0018_increase_service_name_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796733189552,
+      "tag": "0019_document_templates",
+      "breakpoints": true
     }
   ]
 }

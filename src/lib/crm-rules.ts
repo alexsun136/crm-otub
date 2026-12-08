@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { DirectoryEntry, DirectoryKind } from './crm-types';
 
-export const lineSchema = z.object({ name: z.string().trim().min(1).max(250), hours: z.coerce.number().int().min(0).max(10000).default(0), quantity: z.coerce.number().int().min(1).max(100000), price: z.coerce.number().min(0).max(100000000), unit: z.string().trim().max(40).default('Человек'), currency: z.string().trim().max(40).default('Рубль') });
+export const lineSchema = z.object({ name: z.string().trim().min(1).max(1000), doc: z.string().trim().max(600).default(''), hours: z.coerce.number().int().min(0).max(10000).default(0), quantity: z.coerce.number().int().min(1).max(100000), price: z.coerce.number().min(0).max(100000000), unit: z.string().trim().max(40).default('Человек'), currency: z.string().trim().max(40).default('Рубль') });
 export const issuedDocumentOptions = ['Протокол проверки знания требований ОТ', 'Удостоверение о повышении квалификации', 'Диплом о профессиональной переподготовке', 'Свидетельство о профессии рабочего', 'Сертификат', 'Удостоверение', 'Протокол проверки знания, удостоверения о допуске к работам на высоте', 'Личная книжка (при необходимости)', 'Свидетельство об обучении, удостоверения установленного образца (без отметок)', 'Протокол проверки знания, удостоверения о допуске к работам в ОЗП'] as const;
 export const catalogStatusNames = { active: 'Активно', archived: 'В архиве' } as const;
 const catalogStatus = z.enum(['active', 'archived']).default('active');
@@ -15,7 +15,7 @@ export const serviceSchema = z.discriminatedUnion('kind', [
 ]);
 export type ServiceInput = z.input<typeof serviceSchema>;
 /** A document keeps its own copy of the service, so later catalog edits never change issued documents. */
-export function serviceLine(service: { name: string; price: number; currency: string; unit: string; hours: number | null }) { return { name: service.name, hours: service.hours ?? 0, quantity: 1, price: Number(service.price), unit: service.unit, currency: service.currency }; }
+export function serviceLine(service: { name: string; price: number; currency: string; unit: string; hours: number | null; issued_documents?: string[] }) { return { name: service.name, doc: (service.issued_documents ?? []).join(', '), hours: service.hours ?? 0, quantity: 1, price: Number(service.price), unit: service.unit, currency: service.currency }; }
 /** Only active services of active directions can be added to a new document. */
 export function selectableServices<D extends { id: string; status: string; parent_id?: string | null }, S extends { direction_id: string; status: string }>(directions: D[], services: S[]) { const open = openDirectionIds(directions); return services.filter(service => service.status === 'active' && open.has(service.direction_id)); }
 /** A direction takes new services while it is active and, for a sub-direction, its parent is active too. */

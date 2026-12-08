@@ -4,6 +4,9 @@ import type { z } from 'zod';
 import type { CrmData, DirectoryEntry, DirectoryKind, DuplicateMatch, Overview, Service, ServiceDirection } from './crm-types';
 import { directoryBehaviorValues, directoryValueByBehavior, duplicateClients, friendlyError, loadFailed, todayDate, type DuplicateProbe, type clientSchema, type contactActionSchema } from './crm-rules';
 import { shortPersonName } from './declension';
+import { lineSchema } from './crm-rules';
+import { fillDocx, fillFileName, inspectTemplate } from './docx-template';
+import { defaultFileName, missingMessage, missingProposalData, proposalValues, type ProposalSource } from './proposal';
 
 const demoDirectorySeed: ReadonlyArray<readonly [DirectoryKind, string, number, string | null]> = [
   ['client_status', 'Новый', 10, null],
@@ -84,6 +87,7 @@ export async function readCrm(db: SupabaseClient<Database>, userId: string | nul
   const overviewRequest = userId ? db.rpc('crm_overview') : null;
   const catalogRequest = userId ? Promise.all([db.from('service_directions').select('*').order('number').limit(500), db.from('services').select('*').order('name').limit(2000)]) : null;
   const filesRequest = userId ? db.from('client_files').select('*').order('created_at', { ascending: false }).limit(1000) : null;
+  const templatesRequest = userId ? Promise.all([db.from('document_templates').select('*').order('name').limit(300), db.from('document_files').select('id,document_id,version,template_id,template_name,template_version,file_path,file_name,created_by,created_at').order('version', { ascending: false }).limit(3000)]) : null;
   const [clients, deals, tasks, documents, employees, contacts, interactions, clientContacts] = await Promise.all([
     db.from('clients').select('*').order('updated_at', { ascending: false }).limit(500),
     db.from('deals').select('*').order('updated_at', { ascending: false }).limit(500),
@@ -98,10 +102,11 @@ export async function readCrm(db: SupabaseClient<Database>, userId: string | nul
   const directories = directoriesRequest ? await directoriesRequest : { data: demoDirectories, error: null };
   const overview = overviewRequest ? await overviewRequest : { data: makeDemoOverview(clients.data ?? [], deals.data ?? [], tasks.data ?? [], documents.data ?? []), error: null };
   const [serviceDirections, services] = catalogRequest ? await catalogRequest : [{ data: demoServiceDirections, error: null }, { data: demoServices, error: null }];
-  for (const result of [clients, deals, tasks, documents, employees, contacts, interactions, clientContacts, files, directories, overview, serviceDirections, services]) if (result.error) { console.error('[crm] load failed', result.error.message); throw new Error(friendlyError(result.error, loadFailed)); }
+  const [templates, documentFiles] = templatesRequest ? await templatesRequest : [{ data: [], error: null }, { data: [], error: null }];
+  for (const result of [clients, deals, tasks, documents, employees, contacts, interactions, clientContacts, files, directories, overview, serviceDirections, services, templates, documentFiles]) if (result.error) { console.error('[crm] load failed', result.error.message); throw new Error(friendlyError(result.error, loadFailed)); }
   let profile = null; let roles: CrmData['roles'] = [];
   if (userId) { const [p, r] = await Promise.all([db.from('profiles').select('*').eq('id', userId).single(), db.from('user_roles').select('user_id,role').limit(200)]); if (p.error) { console.error('[crm] profile load failed', p.error.message); throw new Error(friendlyError(p.error, loadFailed)); } profile = p.data; roles = r.data ?? []; }
-  return { clients: clients.data ?? [], deals: deals.data ?? [], tasks: tasks.data ?? [], documents: documents.data ?? [], employees: employees.data ?? [], contacts: contacts.data ?? [], clientContacts: clientContacts.data ?? [], files: files.data ?? [], interactions: interactions.data ?? [], directories: directories.data ?? [], serviceDirections: serviceDirections.data ?? [], services: services.data ?? [], overview: overview.data as Overview, profile, roles, userId };
+  return { clients: clients.data ?? [], deals: deals.data ?? [], tasks: tasks.data ?? [], documents: documents.data ?? [], employees: employees.data ?? [], contacts: contacts.data ?? [], clientContacts: clientContacts.data ?? [], files: files.data ?? [], interactions: interactions.data ?? [], directories: directories.data ?? [], serviceDirections: serviceDirections.data ?? [], services: services.data ?? [], templates: templates.data ?? [], documentFiles: documentFiles.data ?? [], overview: overview.data as Overview, profile, roles, userId };
 }
 
 type Db = SupabaseClient<Database>;
@@ -204,4 +209,92 @@ export async function clientFileAction(db: Db, action: 'url' | 'delete', id: str
   if (removed.error) fail(removed.error, 'file delete');
   await db.storage.from(fileBucket).remove([file.data.path]);
   return { url: null };
+}
+
+// Templates and generated proposals live in a private bucket that only server code reaches (service role),
+// always after the caller's own row access has been confirmed through their session client.
+const documentBucket = 'crm-documents';
+const docxMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+export type TemplateInput = { id?: string | undefined; name: string; description: string; category: 'Предложение' | 'Договор'; domains: ('training' | 'safety')[]; status: 'draft' | 'active' | 'archived'; required_vars: string[]; file_name_pattern: string; file: File | null };
+export async function saveTemplateRecord(db: Db, userId: string, input: TemplateInput) {
+  await requireAdmin(db, userId);
+  const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+  const current = input.id ? await db.from('document_templates').select('version,file_path,variables').eq('id', input.id).single() : null;
+  if (current?.error) throw new Error('Шаблон не найден');
+  let filePatch: { file_path: string; file_name: string; variables: string[]; version: number } | null = null;
+  if (input.file) {
+    const bytes = new Uint8Array(await input.file.arrayBuffer()); const check = inspectTemplate(bytes); if (!check.ok) throw new Error(check.error);
+    const path = `templates/${crypto.randomUUID()}.docx`;
+    const uploaded = await supabaseAdmin.storage.from(documentBucket).upload(path, bytes, { contentType: docxMime });
+    if (uploaded.error) { console.error('[crm] template upload failed', uploaded.error.message); throw new Error('Не удалось загрузить файл шаблона. Повторите попытку.'); }
+    // Every new file is a new template version, so a generated proposal can name the variant it came from.
+    filePatch = { file_path: path, file_name: input.file.name.trim().slice(0, 200) || 'Шаблон.docx', variables: check.variables, version: current?.data.file_path ? current.data.version + 1 : 1 };
+  }
+  const variables = filePatch?.variables ?? current?.data.variables ?? [];
+  const cleanup = async () => { if (filePatch) await supabaseAdmin.storage.from(documentBucket).remove([filePatch.file_path]); };
+  if (input.status === 'active' && !filePatch && !current?.data.file_path) throw new Error('Загрузите файл шаблона, прежде чем делать его активным');
+  const row = { name: input.name, description: input.description, category: input.category, domains: input.domains, status: input.status, required_vars: input.required_vars.filter(v => variables.includes(v)), file_name_pattern: input.file_name_pattern, updated_at: new Date().toISOString(), ...(filePatch ?? {}) };
+  const result = input.id ? await db.from('document_templates').update(row).eq('id', input.id).select('id').single() : await db.from('document_templates').insert(row).select('id').single();
+  if (result.error) { await cleanup(); fail(result.error, 'template save'); }
+  if (filePatch && current?.data.file_path) await supabaseAdmin.storage.from(documentBucket).remove([current.data.file_path]);
+  return result.data;
+}
+export async function templateAction(db: Db, userId: string, action: 'url' | 'delete', id: string) {
+  await requireAdmin(db, userId);
+  const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+  const template = await db.from('document_templates').select('id,file_path,file_name').eq('id', id).single();
+  if (template.error) throw new Error('Шаблон не найден');
+  if (action === 'url') {
+    if (!template.data.file_path) throw new Error('У шаблона ещё нет файла');
+    const signed = await supabaseAdmin.storage.from(documentBucket).createSignedUrl(template.data.file_path, 60);
+    if (signed.error) { console.error('[crm] template link failed', signed.error.message); throw new Error('Не удалось открыть файл. Повторите попытку.'); }
+    return { url: signed.data.signedUrl, name: template.data.file_name };
+  }
+  const removed = await db.from('document_templates').delete().eq('id', id).select('id').single();
+  if (removed.error) fail(removed.error, 'template delete');
+  if (template.data.file_path) await supabaseAdmin.storage.from(documentBucket).remove([template.data.file_path]);
+  return { url: null, name: '' };
+}
+/** Builds a new version of the proposal file. The stored file and its data snapshot never change afterwards. */
+export async function generateProposal(db: Db, userId: string, documentId: string) {
+  const doc = await db.from('documents').select('*').eq('id', documentId).single();
+  if (doc.error) throw new Error('Документ не найден или у вас нет к нему доступа');
+  if (doc.data.demo) throw new Error('Демонстрационные записи доступны только для просмотра');
+  if (!doc.data.template_id) throw new Error('Выберите шаблон в карточке КП, затем сформируйте документ');
+  const template = await db.from('document_templates').select('*').eq('id', doc.data.template_id).single();
+  if (template.error || !template.data.file_path) throw new Error('Шаблон недоступен. Выберите другой шаблон в карточке КП.');
+  if (template.data.status !== 'active') throw new Error('Шаблон не активен. Выберите активный шаблон в карточке КП.');
+  const [client, employee, link] = await Promise.all([
+    db.from('clients').select('name,short_name,inn').eq('id', doc.data.client_id).maybeSingle(),
+    db.from('employees').select('name,job_title,phone,email').eq('id', doc.data.employee_id).maybeSingle(),
+    doc.data.contact_id ? db.from('client_contacts').select('position').eq('client_id', doc.data.client_id).eq('contact_id', doc.data.contact_id).maybeSingle() : null,
+  ]);
+  const contact = doc.data.contact_id ? await db.from('contacts').select('name,phone,email').eq('id', doc.data.contact_id).maybeSingle() : null;
+  const lines = lineSchema.array().safeParse(doc.data.items);
+  const source: ProposalSource = { number: doc.data.number, date: doc.data.date, validDays: doc.data.valid_days, vat: doc.data.vat_text, extra: doc.data.comment, lines: lines.success ? lines.data : [], client: client.data ?? null, contact: contact?.data ? { ...contact.data, position: link?.data?.position ?? '' } : null, manager: employee.data ?? null };
+  const missing = missingProposalData(source, template.data.required_vars); if (missing.length) throw new Error(missingMessage(missing));
+  const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+  const file = await supabaseAdmin.storage.from(documentBucket).download(template.data.file_path);
+  if (file.error) { console.error('[crm] template download failed', file.error.message); throw new Error('Не удалось прочитать файл шаблона. Повторите попытку.'); }
+  const { values, rows } = proposalValues(source);
+  let filled: Uint8Array;
+  try { filled = fillDocx(new Uint8Array(await file.data.arrayBuffer()), values, rows); } catch (error) { console.error('[crm] template fill failed', error); throw new Error('Не удалось заполнить шаблон. Проверьте файл шаблона.'); }
+  const last = await supabaseAdmin.from('document_files').select('version').eq('document_id', documentId).order('version', { ascending: false }).limit(1).maybeSingle();
+  if (last.error) fail(last.error, 'proposal version');
+  const version = (last.data?.version ?? 0) + 1; const path = `files/${documentId}/${crypto.randomUUID()}.docx`;
+  const base = fillFileName(template.data.file_name_pattern || defaultFileName, values, `КП ${doc.data.number}`);
+  const uploaded = await supabaseAdmin.storage.from(documentBucket).upload(path, filled, { contentType: docxMime });
+  if (uploaded.error) { console.error('[crm] proposal upload failed', uploaded.error.message); throw new Error('Не удалось сохранить документ. Повторите попытку.'); }
+  const saved = await supabaseAdmin.from('document_files').insert({ document_id: documentId, version, template_id: template.data.id, template_name: template.data.name, template_version: template.data.version, file_path: path, file_name: `${base}${version > 1 ? ` (версия ${version})` : ''}.docx`, data: { values, rows }, created_by: userId }).select('id,version').single();
+  if (saved.error) { await supabaseAdmin.storage.from(documentBucket).remove([path]); fail(saved.error, 'proposal save'); }
+  return saved.data;
+}
+export async function proposalFileUrl(db: Db, fileId: string) {
+  // Read through the caller's session: the row is visible only with access to the document itself.
+  const file = await db.from('document_files').select('file_path,file_name').eq('id', fileId).single();
+  if (file.error) throw new Error('Файл не найден или у вас нет к нему доступа');
+  const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+  const signed = await supabaseAdmin.storage.from(documentBucket).createSignedUrl(file.data.file_path, 60);
+  if (signed.error) { console.error('[crm] proposal link failed', signed.error.message); throw new Error('Не удалось открыть файл. Повторите попытку.'); }
+  return { url: signed.data.signedUrl, name: file.data.file_name };
 }

@@ -431,6 +431,132 @@ export type Database = {
         }
         Relationships: []
       }
+      document_counters: {
+        Row: {
+          value: number
+          year: number
+        }
+        ComputedFields: never
+        Insert: {
+          value?: number
+          year: number
+        }
+        Update: {
+          value?: number
+          year?: number
+        }
+        Relationships: []
+      }
+      document_files: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          data: NonNullable<Json>
+          document_id: string
+          file_name: string
+          file_path: string
+          id: string
+          template_id: string | null
+          template_name: string
+          template_version: number
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          data?: NonNullable<Json>
+          document_id: string
+          file_name: string
+          file_path: string
+          id?: string
+          template_id?: string | null
+          template_name?: string
+          template_version?: number
+          version: number
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          data?: NonNullable<Json>
+          document_id?: string
+          file_name?: string
+          file_path?: string
+          id?: string
+          template_id?: string | null
+          template_name?: string
+          template_version?: number
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "document_files_document_id_fkey"
+            columns: ["document_id"]
+            isOneToOne: false
+            referencedRelation: "documents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "document_files_template_id_fkey"
+            columns: ["template_id"]
+            isOneToOne: false
+            referencedRelation: "document_templates"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      document_templates: {
+        Row: {
+          category: string
+          created_at: string
+          description: string
+          domains: string[]
+          file_name: string
+          file_name_pattern: string
+          file_path: string
+          id: string
+          name: string
+          required_vars: string[]
+          status: string
+          updated_at: string
+          variables: string[]
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          category?: string
+          created_at?: string
+          description?: string
+          domains?: string[]
+          file_name?: string
+          file_name_pattern?: string
+          file_path?: string
+          id?: string
+          name: string
+          required_vars?: string[]
+          status?: string
+          updated_at?: string
+          variables?: string[]
+          version?: number
+        }
+        Update: {
+          category?: string
+          created_at?: string
+          description?: string
+          domains?: string[]
+          file_name?: string
+          file_name_pattern?: string
+          file_path?: string
+          id?: string
+          name?: string
+          required_vars?: string[]
+          status?: string
+          updated_at?: string
+          variables?: string[]
+          version?: number
+        }
+        Relationships: []
+      }
       documents: {
         Row: {
           client_id: string
@@ -449,8 +575,11 @@ export type Database = {
           owner_id: string | null
           payment_terms: string
           status: string
+          template_id: string | null
           total: number
           updated_at: string
+          valid_days: number
+          vat_text: string
         }
         ComputedFields: never
         Insert: {
@@ -470,8 +599,11 @@ export type Database = {
           owner_id?: string | null
           payment_terms?: string
           status?: string
+          template_id?: string | null
           total?: number
           updated_at?: string
+          valid_days?: number
+          vat_text?: string
         }
         Update: {
           client_id?: string
@@ -490,8 +622,11 @@ export type Database = {
           owner_id?: string | null
           payment_terms?: string
           status?: string
+          template_id?: string | null
           total?: number
           updated_at?: string
+          valid_days?: number
+          vat_text?: string
         }
         Relationships: [
           {
@@ -520,6 +655,13 @@ export type Database = {
             columns: ["employee_id"]
             isOneToOne: false
             referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "documents_template_id_fkey"
+            columns: ["template_id"]
+            isOneToOne: false
+            referencedRelation: "document_templates"
             referencedColumns: ["id"]
           },
         ]

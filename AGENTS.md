@@ -47,3 +47,8 @@ use the editor.
 - Gate every table and storage policy on public.crm_is_active() (restrictive policy per table) and call it before any service-role read in server code; a blocked employee's session token stays valid, so the ban alone does not cut access.
 - Import only ES-module packages from app code; a CommonJS-only package is copied into src/vendor as an ES module, because a CommonJS import in app code makes the published server bundle crash on start ("__commonJSMin is not a function").
 - Contact persons entered in the new-client form are saved after the client through the same contact server function the card uses, one call per person; a failed contact is reported to the user and never rolls back the created card.
+- Document templates are .docx files filled by src/lib/docx-template.ts (fflate, pure) on the server; the browser uses the same module only to validate an upload, so one variable catalog serves both and no Word library enters the server bundle.
+- Templates and generated files live in the private crm-documents bucket with no storage policies: only server functions reach it with the service role, after reading the template or document row through the caller's session.
+- Each generation inserts a document_files row (version, template version, data snapshot) and a new stored file; nothing rewrites an issued file, so later edits to cards, services or templates cannot change it.
+- Proposal numbers come from a database trigger with a per-year counter and are frozen on update; app code never composes a proposal number.
+- Downloads from storage are fetched and saved in the browser under the stored file name (saveFile), because a signed-link download mangles Cyrillic names.
