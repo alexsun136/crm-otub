@@ -44,3 +44,4 @@ use the editor.
 - Client attachments live in the private client-files bucket under <client id>/<uuid> and are uploaded, signed for download and deleted only through server functions; storage policies follow access to the client row.
 - The client form suggests genitive forms from src/lib/declension.ts and overwrites a dependent field only while it still holds the previous suggestion, so manual corrections survive.
 - Gate every table and storage policy on public.crm_is_active() (restrictive policy per table) and call it before any service-role read in server code; a blocked employee's session token stays valid, so the ban alone does not cut access.
+- Import only ES-module packages from app code; a CommonJS-only package is copied into src/vendor as an ES module, because a CommonJS import in app code makes the published server bundle crash on start ("__commonJSMin is not a function").

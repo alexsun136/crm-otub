@@ -1,4 +1,4 @@
-import petrovich from 'petrovich';
+import petrovich from '@/vendor/petrovich.js';
 
 /** Keeps the capitalisation style of the source word on the new ending. */
 function withEnding(word: string, cut: number, ending: string) {
