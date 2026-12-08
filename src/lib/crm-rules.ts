@@ -23,9 +23,59 @@ export function directoryValueByBehavior(entries: DirectoryEntry[], kind: Direct
 export function directoryBehaviorValues(entries: DirectoryEntry[], kind: DirectoryKind, behaviors: string[]) { return entries.filter(entry => entry.kind === kind && entry.behavior !== null && behaviors.includes(entry.behavior)).map(entry => entry.value); }
 export function isOverdue(task: { due_date: string; status: string }, today: string, completedStatus = 'Выполнена') { return task.status !== completedStatus && task.due_date < today; }
 export function canAccess(owner: string | null, user: string, role: string) { return owner === user || role === 'admin' || role === 'leader'; }
-export function duplicateClients<T extends { phone: string; email: string }>(clients: T[], phone: string, email: string) {
-  const normalized = phone.replace(/\D/g, '');
-  return clients.filter(c => (normalized.length > 0 && c.phone.replace(/\D/g, '') === normalized) || (email.trim().length > 0 && c.email.trim().toLowerCase() === email.trim().toLowerCase()));
+export const clientTypes = ['Организация', 'Индивидуальный предприниматель', 'Физическое лицо'] as const;
+export type ClientType = (typeof clientTypes)[number];
+export const contactLinkStatuses = ['Действует', 'Уволен'] as const;
+export const phonePattern = /^\+7 \(\d{3}\) \d{3}-\d{2}-\d{2}$/;
+export const phoneMessage = 'Телефон указывается в формате +7 (000) 000-00-00';
+/** Formats what the employee types or pastes as +7 (000) 000-00-00; a leading 7 or 8 is the country code. */
+export function formatPhone(input: string) {
+  const typed = input.trim(); let digits = typed.replace(/\D/g, '');
+  if (typed.startsWith('+7') || ((digits.length === 1 || digits.length >= 11) && /^[78]/.test(digits))) digits = digits.slice(1);
+  digits = digits.slice(0, 10);
+  if (!digits) return /^[78]$/.test(typed) ? '+7 (' : '';
+  return `+7 (${digits.slice(0, 3)}${digits.length > 3 ? `) ${digits.slice(3, 6)}` : ''}${digits.length > 6 ? `-${digits.slice(6, 8)}` : ''}${digits.length > 8 ? `-${digits.slice(8, 10)}` : ''}`;
+}
+const phoneList = z.array(z.string().trim().regex(phonePattern, phoneMessage)).max(10, 'Не больше 10 телефонов').default([]);
+const optionalEmail = z.union([z.email('Проверьте адрес электронной почты'), z.literal('')]).default('');
+const line = z.string().trim().max(250).default('');
+const longText = z.string().trim().max(3000).default('');
+const optionalDate = z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.literal(''), z.null()]).default(null).transform(value => value || null);
+const digitsField = (label: string, lengths: number[]) => z.string().trim().default('').refine(value => value === '' || (/^\d+$/.test(value) && lengths.includes(value.length)), `${label}: ${lengths.join(' или ')} цифр`);
+const clientBase = { id: z.uuid().optional(), employee_id: z.uuid('Выберите ответственного менеджера'), status: z.string().trim().min(1, 'Выберите статус').max(120), source: z.string().trim().max(120).default(''), comment: longText, short_name: line, name_genitive: line, phones: phoneList, email: optionalEmail, actual_address: longText, postal_address: longText };
+const bankFields = { account: digitsField('Расчётный счёт', [20]), bik: digitsField('БИК', [9]), bank: line, correspondent_account: digitsField('Корреспондентский счёт', [20]) };
+/** Each client type has its own set of fields; the legal address and the «same as legal» marks exist only for organisations. */
+export const clientSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('Организация'), ...clientBase, name: z.string().trim().min(1, 'Укажите полное название').max(250), inn: digitsField('ИНН организации', [10]), general_director: line, director_genitive: line, director_position: line, director_position_genitive: line, acts_on_basis: line, website: line, poa_number: line, poa_date: optionalDate, poa_valid_until: optionalDate, address: longText, actual_same: z.boolean().default(false), postal_same: z.boolean().default(false), kpp: digitsField('КПП', [9]), ogrn: digitsField('ОГРН', [13]), ...bankFields }),
+  z.object({ type: z.literal('Индивидуальный предприниматель'), ...clientBase, person_name: z.string().trim().min(1, 'Укажите ФИО индивидуального предпринимателя').max(250), name: z.string().trim().min(1, 'Укажите наименование для документов').max(250), inn: digitsField('ИНН предпринимателя', [12]), ogrn: digitsField('ОГРНИП', [15]), website: line, ...bankFields }),
+  z.object({ type: z.literal('Физическое лицо'), ...clientBase, name: z.string().trim().min(1, 'Укажите ФИО').max(250) }),
+]);
+export type ClientInput = z.input<typeof clientSchema>;
+const contactFields = { name: z.string().trim().min(1, 'Укажите ФИО контакта').max(120), phones: phoneList, emails: z.array(z.email('Проверьте адрес электронной почты')).max(10, 'Не больше 10 адресов').default([]), position: line, is_primary: z.boolean().default(false), status: z.enum(contactLinkStatuses).default('Действует') };
+/** A person is stored once; position, the «primary» mark and the link status belong to the link with a client. */
+export const contactActionSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('create'), client_id: z.uuid(), ...contactFields }),
+  z.object({ action: z.literal('update'), client_id: z.uuid(), contact_id: z.uuid(), ...contactFields }),
+  z.object({ action: z.literal('link'), client_id: z.uuid(), contact_id: z.uuid('Выберите контакт'), position: line }),
+  z.object({ action: z.literal('unlink'), client_id: z.uuid(), contact_id: z.uuid() }),
+  z.object({ action: z.literal('from_client'), client_id: z.uuid() }),
+]);
+export type ContactAction = z.input<typeof contactActionSchema>;
+export const duplicateProbeSchema = z.object({ type: z.enum(clientTypes), inn: z.string().trim().max(12).default(''), kpp: z.string().trim().max(9).default(''), ogrn: z.string().trim().max(15).default(''), phones: z.array(z.string().max(40)).max(10).default([]), email: z.string().trim().max(250).default('') });
+export type DuplicateProbe = z.infer<typeof duplicateProbeSchema>;
+const phoneKey = (phone: string) => phone.replace(/\D/g, '').slice(-10);
+/**
+ * Possible duplicates of a new card: organisations by INN (and KPP when both cards have one),
+ * entrepreneurs by INN or OGRNIP, individuals by phone or e-mail. A match only warns, nothing is merged.
+ */
+export function duplicateClients<T extends { inn: string; kpp: string; ogrn: string; phones: string[]; email: string }>(clients: T[], probe: DuplicateProbe) {
+  const inn = probe.inn.trim(); const kpp = probe.kpp.trim(); const ogrn = probe.ogrn.trim(); const email = probe.email.trim().toLowerCase();
+  const phones = new Set(probe.phones.map(phoneKey).filter(key => key.length === 10));
+  return clients.filter(client => {
+    if (probe.type === 'Организация') return inn !== '' && client.inn === inn && (kpp === '' || client.kpp === '' || client.kpp === kpp);
+    if (probe.type === 'Индивидуальный предприниматель') return (inn !== '' && client.inn === inn) || (ogrn !== '' && client.ogrn === ogrn);
+    return client.phones.some(phone => phones.has(phoneKey(phone))) || (email !== '' && client.email.trim().toLowerCase() === email);
+  });
 }
 export const money = (value: number) => new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 }).format(value);
 export const shortDate = (value: string) => new Date(value).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });

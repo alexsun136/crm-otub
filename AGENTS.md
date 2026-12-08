@@ -39,3 +39,7 @@ use the editor.
 - Keep the shared CRM shell, forms and section views outside route files; leaf routes own their metadata and render the appropriate view.
 - Store the app logo as a data URL in the single-row app_settings table, changed only by admins via a server function; public storage buckets are blocked in this workspace.
 - Keep the service catalog as directions → services with characteristics stored as JSON on the service; document positions copy the service fields instead of referencing it, so catalog edits, archiving or deletion never change issued documents.
+- Keep a person as one contacts row linked to clients through client_contacts (position, primary mark and link status live on the link); a contact made from a person-client mirrors that client's name, phones and e-mail via a database trigger, so shared data cannot drift between cards.
+- Search for duplicate clients in a server function with the service-role client after auth, applying the pure duplicateClients rule; a manager must be warned about cards they cannot read, and only the number, title and responsible employee are returned.
+- Client attachments live in the private client-files bucket under <client id>/<uuid> and are uploaded, signed for download and deleted only through server functions; storage policies follow access to the client row.
+- The client form suggests genitive forms from src/lib/declension.ts and overwrites a dependent field only while it still holds the previous suggestion, so manual corrections survive.

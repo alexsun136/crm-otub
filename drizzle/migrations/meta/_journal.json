@@ -85,6 +85,27 @@
       "when": 1796668221779,
       "tag": "0011_service_catalog",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796714501286,
+      "tag": "0012_client_cards_rework",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796715080141,
+      "tag": "0013_fix_owner_trigger_contact_check",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796715166856,
+      "tag": "0014_fix_client_files_storage_policies",
+      "breakpoints": true
     }
   ]
 }

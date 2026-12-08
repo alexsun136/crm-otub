@@ -33,9 +33,112 @@ export type Database = {
         }
         Relationships: []
       }
+      client_contacts: {
+        Row: {
+          client_id: string
+          contact_id: string
+          created_at: string
+          demo: boolean
+          id: string
+          is_primary: boolean
+          owner_id: string | null
+          position: string
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          client_id: string
+          contact_id: string
+          created_at?: string
+          demo?: boolean
+          id?: string
+          is_primary?: boolean
+          owner_id?: string | null
+          position?: string
+          status?: string
+        }
+        Update: {
+          client_id?: string
+          contact_id?: string
+          created_at?: string
+          demo?: boolean
+          id?: string
+          is_primary?: boolean
+          owner_id?: string | null
+          position?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "client_contacts_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "client_contacts_contact_id_fkey"
+            columns: ["contact_id"]
+            isOneToOne: false
+            referencedRelation: "contacts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      client_files: {
+        Row: {
+          client_id: string
+          created_at: string
+          demo: boolean
+          id: string
+          mime: string
+          name: string
+          owner_id: string | null
+          path: string
+          size: number
+          uploaded_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          client_id: string
+          created_at?: string
+          demo?: boolean
+          id?: string
+          mime?: string
+          name: string
+          owner_id?: string | null
+          path: string
+          size?: number
+          uploaded_by?: string | null
+        }
+        Update: {
+          client_id?: string
+          created_at?: string
+          demo?: boolean
+          id?: string
+          mime?: string
+          name?: string
+          owner_id?: string | null
+          path?: string
+          size?: number
+          uploaded_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "client_files_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       clients: {
         Row: {
           account: string
+          acts_on_basis: string
+          actual_address: string
+          actual_same: boolean
           address: string
           bank: string
           bik: string
@@ -44,6 +147,9 @@ export type Database = {
           correspondent_account: string
           created_at: string
           demo: boolean
+          director_genitive: string
+          director_position: string
+          director_position_genitive: string
           email: string
           employee_id: string
           general_director: string
@@ -52,18 +158,31 @@ export type Database = {
           kpp: string
           last_contact: string | null
           name: string
+          name_genitive: string
+          number: number
           ogrn: string
           owner_id: string | null
+          person_name: string
           phone: string
+          phones: string[]
+          poa_date: string | null
+          poa_number: string
+          poa_valid_until: string | null
+          postal_address: string
+          postal_same: boolean
           short_name: string
           source: string
           status: string
           type: string
           updated_at: string
+          website: string
         }
         ComputedFields: never
         Insert: {
           account?: string
+          acts_on_basis?: string
+          actual_address?: string
+          actual_same?: boolean
           address?: string
           bank?: string
           bik?: string
@@ -72,6 +191,9 @@ export type Database = {
           correspondent_account?: string
           created_at?: string
           demo?: boolean
+          director_genitive?: string
+          director_position?: string
+          director_position_genitive?: string
           email?: string
           employee_id: string
           general_director?: string
@@ -80,17 +202,30 @@ export type Database = {
           kpp?: string
           last_contact?: string | null
           name: string
+          name_genitive?: string
+          number?: never
           ogrn?: string
           owner_id?: string | null
+          person_name?: string
           phone?: string
+          phones?: string[]
+          poa_date?: string | null
+          poa_number?: string
+          poa_valid_until?: string | null
+          postal_address?: string
+          postal_same?: boolean
           short_name?: string
           source?: string
           status?: string
           type?: string
           updated_at?: string
+          website?: string
         }
         Update: {
           account?: string
+          acts_on_basis?: string
+          actual_address?: string
+          actual_same?: boolean
           address?: string
           bank?: string
           bik?: string
@@ -99,6 +234,9 @@ export type Database = {
           correspondent_account?: string
           created_at?: string
           demo?: boolean
+          director_genitive?: string
+          director_position?: string
+          director_position_genitive?: string
           email?: string
           employee_id?: string
           general_director?: string
@@ -107,14 +245,24 @@ export type Database = {
           kpp?: string
           last_contact?: string | null
           name?: string
+          name_genitive?: string
+          number?: never
           ogrn?: string
           owner_id?: string | null
+          person_name?: string
           phone?: string
+          phones?: string[]
+          poa_date?: string | null
+          poa_number?: string
+          poa_valid_until?: string | null
+          postal_address?: string
+          postal_same?: boolean
           short_name?: string
           source?: string
           status?: string
           type?: string
           updated_at?: string
+          website?: string
         }
         Relationships: [
           {
@@ -132,10 +280,13 @@ export type Database = {
           created_at: string
           demo: boolean
           email: string
+          emails: string[]
           id: string
           name: string
           owner_id: string | null
+          person_client_id: string | null
           phone: string
+          phones: string[]
           position: string
         }
         ComputedFields: never
@@ -144,10 +295,13 @@ export type Database = {
           created_at?: string
           demo?: boolean
           email?: string
+          emails?: string[]
           id?: string
           name: string
           owner_id?: string | null
+          person_client_id?: string | null
           phone?: string
+          phones?: string[]
           position?: string
         }
         Update: {
@@ -155,16 +309,26 @@ export type Database = {
           created_at?: string
           demo?: boolean
           email?: string
+          emails?: string[]
           id?: string
           name?: string
           owner_id?: string | null
+          person_client_id?: string | null
           phone?: string
+          phones?: string[]
           position?: string
         }
         Relationships: [
           {
             foreignKeyName: "contacts_client_id_fkey"
             columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "contacts_person_client_id_fkey"
+            columns: ["person_client_id"]
             isOneToOne: false
             referencedRelation: "clients"
             referencedColumns: ["id"]
@@ -177,6 +341,7 @@ export type Database = {
           client_id: string
           close_date: string | null
           comment: string
+          contact_id: string | null
           created_at: string
           demo: boolean
           employee_id: string
@@ -192,6 +357,7 @@ export type Database = {
           client_id: string
           close_date?: string | null
           comment?: string
+          contact_id?: string | null
           created_at?: string
           demo?: boolean
           employee_id: string
@@ -206,6 +372,7 @@ export type Database = {
           client_id?: string
           close_date?: string | null
           comment?: string
+          contact_id?: string | null
           created_at?: string
           demo?: boolean
           employee_id?: string
@@ -221,6 +388,13 @@ export type Database = {
             columns: ["client_id"]
             isOneToOne: false
             referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deals_contact_id_fkey"
+            columns: ["contact_id"]
+            isOneToOne: false
+            referencedRelation: "contacts"
             referencedColumns: ["id"]
           },
           {
@@ -261,6 +435,7 @@ export type Database = {
         Row: {
           client_id: string
           comment: string
+          contact_id: string | null
           created_at: string
           date: string
           deal_id: string | null
@@ -281,6 +456,7 @@ export type Database = {
         Insert: {
           client_id: string
           comment?: string
+          contact_id?: string | null
           created_at?: string
           date?: string
           deal_id?: string | null
@@ -300,6 +476,7 @@ export type Database = {
         Update: {
           client_id?: string
           comment?: string
+          contact_id?: string | null
           created_at?: string
           date?: string
           deal_id?: string | null
@@ -322,6 +499,13 @@ export type Database = {
             columns: ["client_id"]
             isOneToOne: false
             referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "documents_contact_id_fkey"
+            columns: ["contact_id"]
+            isOneToOne: false
+            referencedRelation: "contacts"
             referencedColumns: ["id"]
           },
           {
@@ -644,6 +828,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      crm_format_phone: { Args: { _p: string }; Returns: string }
       crm_overview: { Args: Record<PropertyKey, never>; Returns: Json }
       has_role: {
         Args: {

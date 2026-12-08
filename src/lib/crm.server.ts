@@ -1,7 +1,9 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/integrations/supabase/types';
-import type { CrmData, DirectoryEntry, DirectoryKind, Overview, Service, ServiceDirection } from './crm-types';
-import { directoryBehaviorValues, directoryValueByBehavior, friendlyError, loadFailed, todayDate } from './crm-rules';
+import type { z } from 'zod';
+import type { CrmData, DirectoryEntry, DirectoryKind, DuplicateMatch, Overview, Service, ServiceDirection } from './crm-types';
+import { directoryBehaviorValues, directoryValueByBehavior, duplicateClients, friendlyError, loadFailed, todayDate, type DuplicateProbe, type clientSchema, type contactActionSchema } from './crm-rules';
+import { shortPersonName } from './declension';
 
 const demoDirectorySeed: ReadonlyArray<readonly [DirectoryKind, string, number, string | null]> = [
   ['client_status', 'Новый', 10, null],
@@ -81,7 +83,8 @@ export async function readCrm(db: SupabaseClient<Database>, userId: string | nul
   const directoriesRequest = userId ? db.from('directories').select('*').order('position').limit(500) : null;
   const overviewRequest = userId ? db.rpc('crm_overview') : null;
   const catalogRequest = userId ? Promise.all([db.from('service_directions').select('*').order('name').limit(500), db.from('services').select('*').order('name').limit(2000)]) : null;
-  const [clients, deals, tasks, documents, employees, contacts, interactions] = await Promise.all([
+  const filesRequest = userId ? db.from('client_files').select('*').order('created_at', { ascending: false }).limit(1000) : null;
+  const [clients, deals, tasks, documents, employees, contacts, interactions, clientContacts] = await Promise.all([
     db.from('clients').select('*').order('updated_at', { ascending: false }).limit(500),
     db.from('deals').select('*').order('updated_at', { ascending: false }).limit(500),
     db.from('tasks').select('*').order('due_date').limit(500),
@@ -89,12 +92,114 @@ export async function readCrm(db: SupabaseClient<Database>, userId: string | nul
     db.from('employees').select('*').order('name').limit(200),
     db.from('contacts').select('*').order('created_at', { ascending: false }).limit(500),
     db.from('interactions').select('*').order('created_at', { ascending: false }).limit(500),
+    db.from('client_contacts').select('*').order('created_at').limit(2000),
   ]);
+  const files = filesRequest ? await filesRequest : { data: [], error: null };
   const directories = directoriesRequest ? await directoriesRequest : { data: demoDirectories, error: null };
   const overview = overviewRequest ? await overviewRequest : { data: makeDemoOverview(clients.data ?? [], deals.data ?? [], tasks.data ?? [], documents.data ?? []), error: null };
   const [serviceDirections, services] = catalogRequest ? await catalogRequest : [{ data: demoServiceDirections, error: null }, { data: demoServices, error: null }];
-  for (const result of [clients, deals, tasks, documents, employees, contacts, interactions, directories, overview, serviceDirections, services]) if (result.error) { console.error('[crm] load failed', result.error.message); throw new Error(friendlyError(result.error, loadFailed)); }
+  for (const result of [clients, deals, tasks, documents, employees, contacts, interactions, clientContacts, files, directories, overview, serviceDirections, services]) if (result.error) { console.error('[crm] load failed', result.error.message); throw new Error(friendlyError(result.error, loadFailed)); }
   let profile = null; let roles: CrmData['roles'] = [];
   if (userId) { const [p, r] = await Promise.all([db.from('profiles').select('*').eq('id', userId).single(), db.from('user_roles').select('user_id,role').limit(200)]); if (p.error) { console.error('[crm] profile load failed', p.error.message); throw new Error(friendlyError(p.error, loadFailed)); } profile = p.data; roles = r.data ?? []; }
-  return { clients: clients.data ?? [], deals: deals.data ?? [], tasks: tasks.data ?? [], documents: documents.data ?? [], employees: employees.data ?? [], contacts: contacts.data ?? [], interactions: interactions.data ?? [], directories: directories.data ?? [], serviceDirections: serviceDirections.data ?? [], services: services.data ?? [], overview: overview.data as Overview, profile, roles, userId };
+  return { clients: clients.data ?? [], deals: deals.data ?? [], tasks: tasks.data ?? [], documents: documents.data ?? [], employees: employees.data ?? [], contacts: contacts.data ?? [], clientContacts: clientContacts.data ?? [], files: files.data ?? [], interactions: interactions.data ?? [], directories: directories.data ?? [], serviceDirections: serviceDirections.data ?? [], services: services.data ?? [], overview: overview.data as Overview, profile, roles, userId };
+}
+
+type Db = SupabaseClient<Database>;
+function fail(error: { message?: string; code?: string }, scope: string): never { console.error(`[crm] ${scope} failed`, error.message); throw new Error(friendlyError(error)); }
+
+export async function saveClientRecord(db: Db, userId: string, data: z.output<typeof clientSchema>) {
+  const employee = await db.from('employees').select('user_id').eq('id', data.employee_id).single();
+  if (employee.error) throw new Error('Ответственный сотрудник недоступен');
+  await Promise.all([requireDirectoryValue(db, 'client_status', data.status), requireDirectoryValue(db, 'client_source', data.source, true)]);
+  const { id, ...fields } = data;
+  const row: Database['public']['Tables']['clients']['Insert'] = { ...fields, short_name: fields.short_name || (fields.type === 'Физическое лицо' ? shortPersonName(fields.name) : ''), phone: fields.phones[0] ?? '', owner_id: employee.data.user_id ?? userId, demo: false, updated_at: new Date().toISOString() };
+  const result = id ? await db.from('clients').update(row).eq('id', id).select('id').single() : await db.from('clients').insert(row).select('id').single();
+  if (result.error) fail(result.error, 'client save');
+  return result.data;
+}
+
+/** Looks through every employee's clients, so a manager is warned about a card they cannot open. */
+export async function findDuplicates(db: Db, probe: DuplicateProbe): Promise<DuplicateMatch[]> {
+  const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+  const columns = 'id,number,name,short_name,inn,kpp,ogrn,phones,email,employee_id';
+  const base = () => supabaseAdmin.from('clients').select(columns).eq('demo', false).limit(20);
+  const requests = [];
+  if (probe.type === 'Физическое лицо') {
+    if (probe.phones.length) requests.push(base().overlaps('phones', probe.phones));
+    if (probe.email) requests.push(base().ilike('email', probe.email.replace(/[\\%_]/g, '\\$&')));
+  } else {
+    if (probe.inn) requests.push(base().eq('inn', probe.inn));
+    if (probe.type === 'Индивидуальный предприниматель' && probe.ogrn) requests.push(base().eq('ogrn', probe.ogrn));
+  }
+  if (!requests.length) return [];
+  const results = await Promise.all(requests);
+  const found = new Map<string, NonNullable<(typeof results)[number]['data']>[number]>();
+  for (const result of results) { if (result.error) fail(result.error, 'duplicate search'); for (const row of result.data) found.set(row.id, row); }
+  const matches = duplicateClients([...found.values()], probe);
+  if (!matches.length) return [];
+  const [visible, employees] = await Promise.all([db.from('clients').select('id').in('id', matches.map(match => match.id)), supabaseAdmin.from('employees').select('id,name').in('id', matches.map(match => match.employee_id))]);
+  const open = new Set((visible.data ?? []).map(row => row.id));
+  return matches.map(match => ({ id: match.id, number: match.number, title: match.short_name || match.name, employee: employees.data?.find(row => row.id === match.employee_id)?.name ?? '', accessible: open.has(match.id) }));
+}
+
+export async function changeContactRecord(db: Db, data: z.output<typeof contactActionSchema>) {
+  const link = () => db.from('client_contacts').select('id').eq('client_id', data.client_id);
+  if (data.action === 'unlink') { const removed = await db.from('client_contacts').delete().eq('client_id', data.client_id).eq('contact_id', data.contact_id).select('id').single(); if (removed.error) fail(removed.error, 'contact unlink'); return { id: data.contact_id }; }
+  if (data.action === 'link') { const added = await db.from('client_contacts').insert({ client_id: data.client_id, contact_id: data.contact_id, position: data.position }).select('id').single(); if (added.error) { if (added.error.code === '23505') throw new Error('Этот контакт уже связан с контрагентом'); fail(added.error, 'contact link'); } return { id: data.contact_id }; }
+  if (data.action === 'from_client') {
+    const client = await db.from('clients').select('id,type,name,person_name,phones,email,demo').eq('id', data.client_id).single();
+    if (client.error) throw new Error('Контрагент недоступен');
+    if (client.data.type === 'Организация') throw new Error('Контакт из контрагента создаётся для физических лиц и индивидуальных предпринимателей');
+    const existing = await db.from('contacts').select('id').eq('person_client_id', data.client_id).maybeSingle();
+    if (existing.error) fail(existing.error, 'person contact lookup');
+    let contactId = existing.data?.id;
+    if (contactId) { const present = await link().eq('contact_id', contactId).maybeSingle(); if (!present.data) { const added = await db.from('client_contacts').insert({ client_id: data.client_id, contact_id: contactId }).select('id').single(); if (added.error) fail(added.error, 'person contact link'); } }
+    else {
+      const person = (client.data.type === 'Индивидуальный предприниматель' && client.data.person_name.trim() ? client.data.person_name : client.data.name).trim().slice(0, 120);
+      const created = await db.from('contacts').insert({ client_id: data.client_id, person_client_id: data.client_id, name: person, phones: client.data.phones, phone: client.data.phones[0] ?? '', emails: client.data.email ? [client.data.email] : [], email: client.data.email }).select('id').single();
+      if (created.error) fail(created.error, 'person contact create'); contactId = created.data.id;
+    }
+    const primary = await db.from('client_contacts').update({ is_primary: true }).eq('client_id', data.client_id).eq('contact_id', contactId).select('id').single();
+    if (primary.error) fail(primary.error, 'person contact primary');
+    return { id: contactId };
+  }
+  const person = { name: data.name, phones: data.phones, phone: data.phones[0] ?? '', emails: data.emails, email: data.emails[0] ?? '' };
+  let contactId: string;
+  if (data.action === 'create') { const created = await db.from('contacts').insert({ ...person, client_id: data.client_id, position: data.position }).select('id').single(); if (created.error) fail(created.error, 'contact create'); contactId = created.data.id; }
+  else {
+    contactId = data.contact_id;
+    const current = await db.from('contacts').select('id,person_client_id').eq('id', contactId).single();
+    if (current.error) throw new Error('Контакт недоступен');
+    // A contact made from a person-client mirrors that card, so its personal data is edited there.
+    if (!current.data.person_client_id) { const updated = await db.from('contacts').update(person).eq('id', contactId).select('id').single(); if (updated.error) fail(updated.error, 'contact update'); }
+  }
+  const linked = await db.from('client_contacts').update({ position: data.position, is_primary: data.is_primary, status: data.status }).eq('client_id', data.client_id).eq('contact_id', contactId).select('id').single();
+  if (linked.error) fail(linked.error, 'contact link update');
+  return { id: contactId };
+}
+
+const fileBucket = 'client-files';
+export async function storeClientFile(db: Db, userId: string, clientId: string, file: File) {
+  const client = await db.from('clients').select('id,demo').eq('id', clientId).single();
+  if (client.error) throw new Error('Контрагент недоступен');
+  if (client.data.demo) throw new Error('Демонстрационные карточки доступны только для просмотра');
+  const path = `${clientId}/${crypto.randomUUID()}`;
+  const uploaded = await db.storage.from(fileBucket).upload(path, file, { contentType: file.type || 'application/octet-stream' });
+  if (uploaded.error) { console.error('[crm] file upload failed', uploaded.error.message); throw new Error('Не удалось загрузить файл. Повторите попытку.'); }
+  const saved = await db.from('client_files').insert({ client_id: clientId, name: file.name.trim().slice(0, 250) || 'Файл', path, size: file.size, mime: file.type, uploaded_by: userId }).select('id').single();
+  if (saved.error) { await db.storage.from(fileBucket).remove([path]); fail(saved.error, 'file save'); }
+  return saved.data;
+}
+export async function clientFileAction(db: Db, action: 'url' | 'delete', id: string) {
+  const file = await db.from('client_files').select('id,name,path').eq('id', id).single();
+  if (file.error) throw new Error('Файл не найден или у вас нет к нему доступа');
+  if (action === 'url') {
+    const signed = await db.storage.from(fileBucket).createSignedUrl(file.data.path, 60, { download: file.data.name });
+    if (signed.error) { console.error('[crm] file link failed', signed.error.message); throw new Error('Не удалось открыть файл. Повторите попытку.'); }
+    return { url: signed.data.signedUrl };
+  }
+  const removed = await db.from('client_files').delete().eq('id', id).select('id').single();
+  if (removed.error) fail(removed.error, 'file delete');
+  await db.storage.from(fileBucket).remove([file.data.path]);
+  return { url: null };
 }

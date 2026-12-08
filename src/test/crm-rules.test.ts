@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canAccess, directoryValues, directoryValueByBehavior, duplicateClients, isOverdue, proposalTotal, lineSchema } from '@/lib/crm-rules';
+import { canAccess, directoryValues, directoryValueByBehavior, isOverdue, proposalTotal, lineSchema } from '@/lib/crm-rules';
 describe('CRM rules', () => {
   it('calculates each position by listeners and price, not hours', () => { expect(proposalTotal([{ quantity: 12, price: 2500 }, { quantity: 3, price: 1500 }])).toBe(34500); });
   it('managers only access owned records', () => { expect(canAccess('other', 'me', 'manager')).toBe(false); expect(canAccess('me', 'me', 'manager')).toBe(true); });
@@ -8,7 +8,6 @@ describe('CRM rules', () => {
   it('completed tasks are not overdue', () => { expect(isOverdue({ due_date: '2026-12-03', status: 'Выполнена' }, '2026-12-04')).toBe(false); expect(isOverdue({ due_date: '2026-12-03', status: 'В работе' }, '2026-12-04')).toBe(true); });
   it('uses directory order for select options', () => { const entries = [{ id: '1', kind: 'client_source', value: 'Рекомендация', position: 30, behavior: null }, { id: '2', kind: 'client_source', value: 'Сайт', position: 10, behavior: null }, { id: '3', kind: 'client_status', value: 'Новый', position: 10, behavior: null }]; expect(directoryValues(entries, 'client_source')).toEqual(['Сайт', 'Рекомендация']); });
   it('keeps a renamed completed status out of overdue tasks', () => { const entries = [{ id: '1', kind: 'task_status', value: 'Готово', position: 30, behavior: 'completed' }]; const completed = directoryValueByBehavior(entries, 'task_status', 'completed', 'Выполнена'); expect(completed).toBe('Готово'); expect(isOverdue({ due_date: '2026-12-03', status: 'Готово' }, '2026-12-04', completed)).toBe(false); });
-  it('warns about matching normalized phone or email', () => { const clients = [{ phone: '+7 (999) 123-45-67', email: 'info@example.ru' }]; expect(duplicateClients(clients, '+79991234567', '')).toHaveLength(1); expect(duplicateClients(clients, '', 'INFO@example.ru')).toHaveLength(1); expect(duplicateClients(clients, '', '')).toHaveLength(0); });
   it('requires a program and at least one listener', () => { expect(lineSchema.safeParse({ name: 'Охрана труда', hours: 16, quantity: 0, price: 2500 }).success).toBe(false); });
 });import { friendlyError, roleNames } from '@/lib/crm-rules';
 describe('access and error rules', () => {
@@ -28,4 +27,64 @@ describe('service catalog rules', () => {
   it('requires hours and an issued document for training', () => { expect(serviceSchema.safeParse({ ...training, hours: 0 }).success).toBe(false); expect(serviceSchema.safeParse({ ...training, issued_documents: [] }).success).toBe(false); });
   it('copies name, base price, currency and unit into the document with quantity left to the manager', () => { expect(serviceLine({ name: 'Оценка рисков', price: 30000, currency: 'Рубль', unit: 'Услуга', hours: null })).toEqual({ name: 'Оценка рисков', hours: 0, quantity: 1, price: 30000, unit: 'Услуга', currency: 'Рубль' }); });
   it('keeps archived services and archived directions out of new documents', () => { const directions = [{ id: 'a', status: 'active' }, { id: 'b', status: 'archived' }]; const services = [{ id: '1', direction_id: 'a', status: 'active' }, { id: '2', direction_id: 'a', status: 'archived' }, { id: '3', direction_id: 'b', status: 'active' }]; expect(selectableServices(directions, services).map(service => service.id)).toEqual(['1']); });
+});
+import { clientSchema, duplicateClients, formatPhone, phonePattern } from '@/lib/crm-rules';
+import { derivedClientFields, genitiveName, genitivePosition, shortPersonName } from '@/lib/declension';
+describe('client cards', () => {
+  const card = (over: Partial<{ inn: string; kpp: string; ogrn: string; phones: string[]; email: string }>) => ({ inn: '', kpp: '', ogrn: '', phones: [], email: '', ...over });
+  const probe = (type: 'Организация' | 'Индивидуальный предприниматель' | 'Физическое лицо', over: Partial<{ inn: string; kpp: string; ogrn: string; phones: string[]; email: string }>) => ({ type, inn: '', kpp: '', ogrn: '', phones: [], email: '', ...over });
+  it('warns about an organisation with the same INN, and tells branches apart by KPP', () => {
+    const clients = [card({ inn: '7701234567', kpp: '770101001' })];
+    expect(duplicateClients(clients, probe('Организация', { inn: '7701234567' }))).toHaveLength(1);
+    expect(duplicateClients(clients, probe('Организация', { inn: '7701234567', kpp: '770101001' }))).toHaveLength(1);
+    expect(duplicateClients(clients, probe('Организация', { inn: '7701234567', kpp: '780201002' }))).toHaveLength(0);
+    expect(duplicateClients(clients, probe('Организация', { inn: '' }))).toHaveLength(0);
+  });
+  it('warns about an entrepreneur with the same INN or OGRNIP', () => {
+    const clients = [card({ inn: '770123456789', ogrn: '304770000000001' })];
+    expect(duplicateClients(clients, probe('Индивидуальный предприниматель', { inn: '770123456789' }))).toHaveLength(1);
+    expect(duplicateClients(clients, probe('Индивидуальный предприниматель', { ogrn: '304770000000001' }))).toHaveLength(1);
+    expect(duplicateClients(clients, probe('Индивидуальный предприниматель', { inn: '500100732259', ogrn: '304500000000002' }))).toHaveLength(0);
+  });
+  it('warns about an individual with the same phone or e-mail', () => {
+    const clients = [card({ phones: ['+7 (999) 123-45-67'], email: 'info@example.ru' })];
+    expect(duplicateClients(clients, probe('Физическое лицо', { phones: ['+7 (999) 123-45-67'] }))).toHaveLength(1);
+    expect(duplicateClients(clients, probe('Физическое лицо', { email: 'INFO@example.ru' }))).toHaveLength(1);
+    expect(duplicateClients(clients, probe('Физическое лицо', { phones: ['+7 (999) 000-00-00'], email: 'other@example.ru' }))).toHaveLength(0);
+    expect(duplicateClients(clients, probe('Физическое лицо', {}))).toHaveLength(0);
+  });
+  it('formats phones as +7 (000) 000-00-00 and rejects other formats', () => {
+    expect(formatPhone('89991234567')).toBe('+7 (999) 123-45-67');
+    expect(formatPhone('+7 999 123 45 67')).toBe('+7 (999) 123-45-67');
+    expect(formatPhone('9991234567')).toBe('+7 (999) 123-45-67');
+    expect(formatPhone('+7 (999) 12')).toBe('+7 (999) 12');
+    expect(formatPhone('+7 (')).toBe('');
+    expect(phonePattern.test('+7 (999) 123-45-67')).toBe(true);
+    const base = { type: 'Физическое лицо', employee_id: '11111111-1111-4111-8111-111111111111', status: 'Новый', name: 'Иванов Дмитрий Сергеевич' };
+    expect(clientSchema.safeParse({ ...base, phones: ['+7 (999) 123-45-67', '+7 (495) 000-00-00'] }).success).toBe(true);
+    expect(clientSchema.safeParse({ ...base, phones: ['8 999 123 45 67'] }).success).toBe(false);
+    expect(clientSchema.safeParse({ ...base, phones: ['+7 (999) 123-45-6'] }).success).toBe(false);
+  });
+  it('asks for the fields of the chosen client type', () => {
+    const base = { employee_id: '11111111-1111-4111-8111-111111111111', status: 'Новый' };
+    expect(clientSchema.safeParse({ ...base, type: 'Организация', name: 'ООО «Ромашка»', inn: '7701234567' }).success).toBe(true);
+    expect(clientSchema.safeParse({ ...base, type: 'Организация', name: 'ООО «Ромашка»', inn: '770123456789' }).success).toBe(false);
+    expect(clientSchema.safeParse({ ...base, type: 'Индивидуальный предприниматель', name: 'Индивидуальный предприниматель Иванов Дмитрий Сергеевич' }).success).toBe(false);
+    expect(clientSchema.safeParse({ ...base, type: 'Индивидуальный предприниматель', person_name: 'Иванов Дмитрий Сергеевич', name: 'Индивидуальный предприниматель Иванов Дмитрий Сергеевич', inn: '770123456789', ogrn: '304770000000001' }).success).toBe(true);
+    expect(clientSchema.safeParse({ ...base, type: 'Физическое лицо', name: '' }).success).toBe(false);
+  });
+  it('suggests the genitive case for names and positions', () => {
+    expect(genitiveName('Иванов Дмитрий Сергеевич')).toBe('Иванова Дмитрия Сергеевича');
+    expect(genitiveName('Соловьёва Анна Петровна')).toBe('Соловьёвой Анны Петровны');
+    expect(genitiveName('Тестов Пётр Ильич')).toBe('Тестова Петра Ильича');
+    expect(genitivePosition('Генеральный директор')).toBe('Генерального директора');
+    expect(genitivePosition('Директор по развитию')).toBe('Директора по развитию');
+    expect(genitivePosition('Заместитель генерального директора')).toBe('Заместителя генерального директора');
+    expect(genitivePosition('Заведующий складом')).toBe('Заведующего складом');
+    expect(genitivePosition('Главный бухгалтер')).toBe('Главного бухгалтера');
+    expect(shortPersonName('Иванов Дмитрий Сергеевич')).toBe('Иванов Д.С.');
+  });
+  it('fills the entrepreneur names for documents from the full name', () => {
+    expect(derivedClientFields('Индивидуальный предприниматель', { person_name: 'Иванов Дмитрий Сергеевич' })).toEqual({ name: 'Индивидуальный предприниматель Иванов Дмитрий Сергеевич', name_genitive: 'Индивидуального предпринимателя Иванова Дмитрия Сергеевича', short_name: 'ИП Иванов Д.С.' });
+  });
 });
