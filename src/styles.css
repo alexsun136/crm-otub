@@ -156,7 +156,7 @@
 }
 
 @theme inline {
-  --font-sans: 'Manrope', Arial, sans-serif;
+  --font-sans: 'Onest', Arial, sans-serif;
   --color-positive: var(--positive);
   --color-info: var(--info);
   --color-warning: var(--warning);
@@ -308,3 +308,19 @@ h1,h2,h3,p { margin: 0; }
 
 .brand-logo { width: 44px; height: 44px; object-fit: contain; border-radius: 9px; flex-shrink: 0; }
 .form-fold { grid-column:1/-1; border:1px solid var(--border); border-radius:8px; }.form-fold summary { display:flex; align-items:center; gap:9px; padding:12px 14px; font-size:12px; font-weight:800; cursor:pointer; list-style:none; user-select:none; border-radius:8px; }.form-fold summary::-webkit-details-marker { display:none; }.form-fold summary:hover { background:var(--accent); }.form-fold summary:focus-visible { outline:2px solid var(--ring); outline-offset:2px; }.form-fold summary svg { color:var(--muted-foreground); transform:rotate(-90deg); transition:transform .15s; flex-shrink:0; }.form-fold[open] summary svg { transform:rotate(0); }.form-fold[open] summary { border-bottom:1px solid var(--border); border-radius:8px 8px 0 0; }.form-fold .form-grid { padding:16px 14px; }
+
+/* Тёмное левое меню: цвета заданы пользователем (#00182c фон, #cbd0d6 текст) */
+:root { --sidebar: oklch(0.2022 0.0512 245.31); --sidebar-foreground: oklch(0.8555 0.01 252.82); --sidebar-border: oklch(1 0 0 / 10%); --sidebar-accent: oklch(1 0 0 / 8%); }
+.crm-sidebar { background: var(--sidebar); border-right-color: var(--sidebar-border); color: var(--sidebar-foreground); --foreground: oklch(1 0 0); --muted-foreground: var(--sidebar-foreground); --border: var(--sidebar-border); --background: oklch(1 0 0 / 6%); --accent: var(--sidebar-accent); --accent-foreground: oklch(1 0 0); }
+.crm-sidebar .brand strong { color: var(--foreground); font-size: 15px; }
+.crm-sidebar .brand small { font-size: 9px; }
+.crm-sidebar .nav-item { font-size: 14px; }
+.crm-sidebar .nav-item b { font-size: 11px; background: var(--primary); color: var(--primary-foreground); }
+.crm-sidebar .nav-item.active { background: oklch(1 0 0 / 10%); color: var(--foreground); font-weight: 700; }
+.crm-sidebar .nav-item.active svg { color: var(--primary); }
+.crm-sidebar .secure-note { background: oklch(1 0 0 / 5%); border-color: var(--sidebar-border); }
+.crm-sidebar .secure-note strong { font-size: 12px; }
+.crm-sidebar .secure-note small { font-size: 10px; }
+.crm-sidebar .avatar { background: var(--primary); color: var(--primary-foreground); }
+.crm-sidebar .account-label strong { font-size: 13px; color: var(--foreground); }
+.crm-sidebar .account-label small { font-size: 11px; }
