@@ -829,6 +829,7 @@ export type Database = {
     }
     Functions: {
       crm_format_phone: { Args: { _p: string }; Returns: string }
+      crm_is_active: { Args: Record<PropertyKey, never>; Returns: boolean }
       crm_overview: { Args: Record<PropertyKey, never>; Returns: Json }
       has_role: {
         Args: {

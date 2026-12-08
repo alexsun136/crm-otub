@@ -120,6 +120,8 @@ export async function saveClientRecord(db: Db, userId: string, data: z.output<ty
 
 /** Looks through every employee's clients, so a manager is warned about a card they cannot open. */
 export async function findDuplicates(db: Db, probe: DuplicateProbe): Promise<DuplicateMatch[]> {
+  // The search below bypasses row rules, so a blocked employee with a still-valid session is stopped here.
+  const active = await db.rpc('crm_is_active'); if (active.error || active.data !== true) throw new Error('Доступ к системе закрыт. Обратитесь к администратору.');
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
   const columns = 'id,number,name,short_name,inn,kpp,ogrn,phones,email,employee_id';
   const base = () => supabaseAdmin.from('clients').select(columns).eq('demo', false).limit(20);
