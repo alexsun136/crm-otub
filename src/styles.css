@@ -324,3 +324,13 @@ h1,h2,h3,p { margin: 0; }
 .crm-sidebar .avatar { background: var(--primary); color: var(--primary-foreground); }
 .crm-sidebar .account-label strong { font-size: 13px; color: var(--foreground); }
 .crm-sidebar .account-label small { font-size: 11px; }
+
+/* Просторная рабочая область: низкая шапка без хлебных крошек, стрелка сворачивания на краю меню */
+.crm-header { height: 56px; padding: 0 28px; }
+.crm-content { max-width: none; padding: 26px 28px 28px; }
+.crm-footer { padding: 14px 28px; }
+.sidebar-toggle { position: absolute; top: 16px; right: -13px; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--sidebar); color: var(--sidebar-foreground); border: 1px solid var(--sidebar-border); box-shadow: var(--shadow-soft); cursor: pointer; }
+.sidebar-toggle:hover { color: var(--foreground); background: var(--primary); border-color: var(--primary); }
+@media(min-width:1600px) { .crm-content { padding-top: 32px; } }
+@media(max-width:900px) { .sidebar-toggle { display: none; } }
+@media(max-width:600px) { .crm-header { height: 52px; padding: 0 16px; }.crm-content { padding: 20px 16px; }.crm-footer { padding: 14px 16px; } }
