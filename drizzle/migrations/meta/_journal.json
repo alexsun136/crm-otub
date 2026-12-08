@@ -127,6 +127,13 @@
       "when": 1796722449303,
       "tag": "0017_service_subdirections",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796729547598,
+      "tag": "0018_increase_service_name_limit",
+      "breakpoints": true
     }
   ]
 }
