@@ -1,0 +1,2 @@
+export type RenderOptions = { className?: string; inWrapper?: boolean; ignoreLastRenderedPageBreak?: boolean; useBase64URL?: boolean; renderHeaders?: boolean; renderFooters?: boolean; breakPages?: boolean; experimental?: boolean };
+export function renderAsync(data: Blob | Uint8Array | ArrayBuffer, bodyContainer: HTMLElement, styleContainer?: HTMLElement | null, options?: RenderOptions): Promise<unknown>;
