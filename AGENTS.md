@@ -52,3 +52,4 @@ use the editor.
 - Each generation inserts a document_files row (version, template version, data snapshot) and a new stored file; nothing rewrites an issued file, so later edits to cards, services or templates cannot change it.
 - Proposal numbers come from a database trigger with a per-year counter and are frozen on update; app code never composes a proposal number.
 - Downloads from storage are fetched and saved in the browser under the stored file name (saveFile), because a signed-link download mangles Cyrillic names.
+- A document preview is the template filled in the browser (same docx-template module) and drawn by src/vendor/docx-preview.js inside a shadow root; the server only returns the values and a signed template link, so no preview file is stored and the Word renderer never enters the server bundle.

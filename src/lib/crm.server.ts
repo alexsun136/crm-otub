@@ -255,15 +255,13 @@ export async function templateAction(db: Db, userId: string, action: 'url' | 'de
   if (template.data.file_path) await supabaseAdmin.storage.from(documentBucket).remove([template.data.file_path]);
   return { url: null, name: '' };
 }
-/** Builds a new version of the proposal file. The stored file and its data snapshot never change afterwards. */
-export async function generateProposal(db: Db, userId: string, documentId: string) {
+/** Reads a document with its template and the data that goes into the file, through the caller's session. */
+async function proposalContext(db: Db, documentId: string) {
   const doc = await db.from('documents').select('*').eq('id', documentId).single();
   if (doc.error) throw new Error('Документ не найден или у вас нет к нему доступа');
-  if (doc.data.demo) throw new Error('Демонстрационные записи доступны только для просмотра');
-  if (!doc.data.template_id) throw new Error('Выберите шаблон в карточке КП, затем сформируйте документ');
+  if (!doc.data.template_id) throw new Error('Выберите шаблон в карточке КП, чтобы увидеть документ в его оформлении');
   const template = await db.from('document_templates').select('*').eq('id', doc.data.template_id).single();
   if (template.error || !template.data.file_path) throw new Error('Шаблон недоступен. Выберите другой шаблон в карточке КП.');
-  if (template.data.status !== 'active') throw new Error('Шаблон не активен. Выберите активный шаблон в карточке КП.');
   const [client, employee, link] = await Promise.all([
     db.from('clients').select('name,short_name,inn').eq('id', doc.data.client_id).maybeSingle(),
     db.from('employees').select('name,job_title,phone,email').eq('id', doc.data.employee_id).maybeSingle(),
@@ -272,6 +270,21 @@ export async function generateProposal(db: Db, userId: string, documentId: strin
   const contact = doc.data.contact_id ? await db.from('contacts').select('name,phone,email').eq('id', doc.data.contact_id).maybeSingle() : null;
   const lines = lineSchema.array().safeParse(doc.data.items);
   const source: ProposalSource = { number: doc.data.number, date: doc.data.date, validDays: doc.data.valid_days, vat: doc.data.vat_text, extra: doc.data.comment, lines: lines.success ? lines.data : [], client: client.data ?? null, contact: contact?.data ? { ...contact.data, position: link?.data?.position ?? '' } : null, manager: employee.data ?? null };
+  return { doc: doc.data, template: template.data, source };
+}
+/** What the browser needs to show a document the way its template looks: the template file and the current values. Nothing is stored. */
+export async function proposalPreview(db: Db, documentId: string) {
+  const { template, source } = await proposalContext(db, documentId);
+  const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+  const signed = await supabaseAdmin.storage.from(documentBucket).createSignedUrl(template.file_path, 60);
+  if (signed.error) { console.error('[crm] preview link failed', signed.error.message); throw new Error('Не удалось открыть шаблон. Повторите попытку.'); }
+  return { url: signed.data.signedUrl, templateVersion: template.version, ...proposalValues(source) };
+}
+/** Builds a new version of the proposal file. The stored file and its data snapshot never change afterwards. */
+export async function generateProposal(db: Db, userId: string, documentId: string) {
+  const context = await proposalContext(db, documentId); const doc = { data: context.doc }; const template = { data: context.template }; const source = context.source;
+  if (doc.data.demo) throw new Error('Демонстрационные записи доступны только для просмотра');
+  if (template.data.status !== 'active') throw new Error('Шаблон не активен. Выберите активный шаблон в карточке КП.');
   const missing = missingProposalData(source, template.data.required_vars); if (missing.length) throw new Error(missingMessage(missing));
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
   const file = await supabaseAdmin.storage.from(documentBucket).download(template.data.file_path);

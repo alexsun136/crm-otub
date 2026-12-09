@@ -1,7 +1,7 @@
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
-import { publicClient, readCrm, requireAdmin, requireDirectoryValue, saveClientRecord, findDuplicates, changeContactRecord, storeClientFile, clientFileAction, saveTemplateRecord, templateAction, generateProposal, proposalFileUrl } from './crm.server';
+import { publicClient, readCrm, requireAdmin, requireDirectoryValue, saveClientRecord, findDuplicates, changeContactRecord, storeClientFile, clientFileAction, saveTemplateRecord, templateAction, generateProposal, proposalFileUrl, proposalPreview } from './crm.server';
 import { lineSchema, friendlyError, directionSchema, serviceSchema, clientSchema, contactActionSchema, duplicateProbeSchema } from './crm-rules';
 const text = z.string().trim().max(3000).default('');
 const directoryValue = z.string().trim().min(1, 'Выберите значение из справочника').max(120);
@@ -158,4 +158,5 @@ export const saveTemplate = createServerFn({ method: 'POST' }).middleware([requi
 }).handler(({ data, context }) => saveTemplateRecord(context.supabase, context.userId, data));
 export const changeTemplate = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ action: z.enum(['url', 'delete']), id: z.uuid() }).parse(input)).handler(({ data, context }) => templateAction(context.supabase, context.userId, data.action, data.id));
 export const generateDocument = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ id: z.uuid() }).parse(input)).handler(({ data, context }) => generateProposal(context.supabase, context.userId, data.id));
+export const documentPreview = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ id: z.uuid() }).parse(input)).handler(({ data, context }) => proposalPreview(context.supabase, data.id));
 export const documentFileLink = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ id: z.uuid() }).parse(input)).handler(({ data, context }) => proposalFileUrl(context.supabase, data.id));
