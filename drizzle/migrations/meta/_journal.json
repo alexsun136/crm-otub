@@ -141,6 +141,20 @@
       "when": 1796733189552,
       "tag": "0019_document_templates",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796899791022,
+      "tag": "0020_organization_card",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796899803503,
+      "tag": "0021_organization_director",
+      "breakpoints": true
     }
   ]
 }

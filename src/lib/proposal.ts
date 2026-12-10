@@ -1,5 +1,6 @@
 // What goes into a generated commercial proposal and what blocks its generation. Pure: shared by the form, the server and tests.
 import { isRowVariable, variableLabel } from './docx-template';
+import { organizationValues, type OrganizationSource } from './organization';
 export const defaultValidDays = 60;
 export const vatOptions = ['в том числе НДС 5%', 'НДС не облагается'] as const;
 export const defaultVat: string = vatOptions[0];
@@ -10,6 +11,8 @@ export type ProposalSource = {
   client: { name: string; short_name: string; inn: string } | null;
   contact: { name: string; phone: string; email: string; position: string } | null;
   manager: { name: string; job_title: string; phone: string; email: string } | null;
+  /** Our own organisation card; absent in previews of data that has none. */
+  organization?: OrganizationSource | null;
 };
 const amount = (value: number) => new Intl.NumberFormat('ru-RU', { minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 2 }).format(value).replace(/[\u00a0\u202f]/g, ' ');
 export function plural(count: number, one: string, few: string, many: string) { const n = Math.abs(count) % 100; const d = n % 10; return n > 10 && n < 20 ? many : d === 1 ? one : d >= 2 && d <= 4 ? few : many; }
@@ -19,6 +22,7 @@ export function proposalValues(source: ProposalSource): { values: Record<string,
   const [y, m, d] = source.date.split('-'); const total = Math.round(source.lines.reduce((sum, line) => sum + lineSum(line), 0) * 100) / 100;
   return {
     values: {
+      ...organizationValues(source.organization),
       'org.name': source.client?.short_name || source.client?.name || '', 'org.inn': source.client?.inn ?? '',
       'cont.fio': source.contact?.name ?? '', 'cont.dolzhnost': source.contact?.position ?? '', 'cont.tel': source.contact?.phone ?? '', 'cont.email': source.contact?.email ?? '',
       'kp.number': source.number, 'kp.date': y && m && d ? `${d}.${m}.${y}` : source.date, 'kp.srok': validityText(source.validDays), 'kp.itogo': amount(total), 'kp.nds': source.vat, 'kp.dop': source.extra,

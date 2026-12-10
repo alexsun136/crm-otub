@@ -88,6 +88,8 @@ export async function readCrm(db: SupabaseClient<Database>, userId: string | nul
   const catalogRequest = userId ? Promise.all([db.from('service_directions').select('*').order('number').limit(500), db.from('services').select('*').order('name').limit(2000)]) : null;
   const filesRequest = userId ? db.from('client_files').select('*').order('created_at', { ascending: false }).limit(1000) : null;
   const templatesRequest = userId ? Promise.all([db.from('document_templates').select('*').order('name').limit(300), db.from('document_files').select('id,document_id,version,template_id,template_name,template_version,file_path,file_name,created_by,created_at').order('version', { ascending: false }).limit(3000)]) : null;
+  // Row rules return these only to an administrator; everyone else gets an empty card.
+  const organizationRequest = userId ? Promise.all([db.from('organization').select('*').maybeSingle(), db.from('organization_accounts').select('*').order('created_at').limit(100), db.from('organization_licenses').select('*').order('created_at').limit(200), db.from('organization_license_files').select('*').order('created_at').limit(1000)]) : null;
   const [clients, deals, tasks, documents, employees, contacts, interactions, clientContacts] = await Promise.all([
     db.from('clients').select('*').order('updated_at', { ascending: false }).limit(500),
     db.from('deals').select('*').order('updated_at', { ascending: false }).limit(500),
@@ -103,10 +105,11 @@ export async function readCrm(db: SupabaseClient<Database>, userId: string | nul
   const overview = overviewRequest ? await overviewRequest : { data: makeDemoOverview(clients.data ?? [], deals.data ?? [], tasks.data ?? [], documents.data ?? []), error: null };
   const [serviceDirections, services] = catalogRequest ? await catalogRequest : [{ data: demoServiceDirections, error: null }, { data: demoServices, error: null }];
   const [templates, documentFiles] = templatesRequest ? await templatesRequest : [{ data: [], error: null }, { data: [], error: null }];
-  for (const result of [clients, deals, tasks, documents, employees, contacts, interactions, clientContacts, files, directories, overview, serviceDirections, services, templates, documentFiles]) if (result.error) { console.error('[crm] load failed', result.error.message); throw new Error(friendlyError(result.error, loadFailed)); }
+  const [organization, organizationAccounts, organizationLicenses, licenseFiles] = organizationRequest ? await organizationRequest : [{ data: null, error: null }, { data: [], error: null }, { data: [], error: null }, { data: [], error: null }];
+  for (const result of [clients, deals, tasks, documents, employees, contacts, interactions, clientContacts, files, directories, overview, serviceDirections, services, templates, documentFiles, organization, organizationAccounts, organizationLicenses, licenseFiles]) if (result.error) { console.error('[crm] load failed', result.error.message); throw new Error(friendlyError(result.error, loadFailed)); }
   let profile = null; let roles: CrmData['roles'] = [];
   if (userId) { const [p, r] = await Promise.all([db.from('profiles').select('*').eq('id', userId).single(), db.from('user_roles').select('user_id,role').limit(200)]); if (p.error) { console.error('[crm] profile load failed', p.error.message); throw new Error(friendlyError(p.error, loadFailed)); } profile = p.data; roles = r.data ?? []; }
-  return { clients: clients.data ?? [], deals: deals.data ?? [], tasks: tasks.data ?? [], documents: documents.data ?? [], employees: employees.data ?? [], contacts: contacts.data ?? [], clientContacts: clientContacts.data ?? [], files: files.data ?? [], interactions: interactions.data ?? [], directories: directories.data ?? [], serviceDirections: serviceDirections.data ?? [], services: services.data ?? [], templates: templates.data ?? [], documentFiles: documentFiles.data ?? [], overview: overview.data as Overview, profile, roles, userId };
+  return { clients: clients.data ?? [], deals: deals.data ?? [], tasks: tasks.data ?? [], documents: documents.data ?? [], employees: employees.data ?? [], contacts: contacts.data ?? [], clientContacts: clientContacts.data ?? [], files: files.data ?? [], interactions: interactions.data ?? [], directories: directories.data ?? [], serviceDirections: serviceDirections.data ?? [], services: services.data ?? [], templates: templates.data ?? [], documentFiles: documentFiles.data ?? [], organization: organization.data ?? null, organizationAccounts: organizationAccounts.data ?? [], organizationLicenses: organizationLicenses.data ?? [], licenseFiles: licenseFiles.data ?? [], overview: overview.data as Overview, profile, roles, userId };
 }
 
 type Db = SupabaseClient<Database>;
@@ -268,8 +271,11 @@ async function proposalContext(db: Db, documentId: string) {
     doc.data.contact_id ? db.from('client_contacts').select('position').eq('client_id', doc.data.client_id).eq('contact_id', doc.data.contact_id).maybeSingle() : null,
   ]);
   const contact = doc.data.contact_id ? await db.from('contacts').select('name,phone,email').eq('id', doc.data.contact_id).maybeSingle() : null;
+  // The organisation card is closed to managers, so its values are read by the server; the document row above was read as the caller.
+  const { readOrganizationSource } = await import('./organization.server');
+  const organization = await readOrganizationSource();
   const lines = lineSchema.array().safeParse(doc.data.items);
-  const source: ProposalSource = { number: doc.data.number, date: doc.data.date, validDays: doc.data.valid_days, vat: doc.data.vat_text, extra: doc.data.comment, lines: lines.success ? lines.data : [], client: client.data ?? null, contact: contact?.data ? { ...contact.data, position: link?.data?.position ?? '' } : null, manager: employee.data ?? null };
+  const source: ProposalSource = { number: doc.data.number, date: doc.data.date, validDays: doc.data.valid_days, vat: doc.data.vat_text, extra: doc.data.comment, lines: lines.success ? lines.data : [], client: client.data ?? null, contact: contact?.data ? { ...contact.data, position: link?.data?.position ?? '' } : null, manager: employee.data ?? null, organization };
   return { doc: doc.data, template: template.data, source };
 }
 /** What the browser needs to show a document the way its template looks: the template file and the current values. Nothing is stored. */

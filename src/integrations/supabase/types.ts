@@ -750,6 +750,201 @@ export type Database = {
           },
         ]
       }
+      organization: {
+        Row: {
+          acts_on_basis: string
+          actual_address: string
+          contact_comment: string
+          director_genitive: string
+          director_name: string
+          director_position: string
+          director_position_genitive: string
+          email: string
+          extra_emails: string[]
+          extra_phones: string[]
+          full_name: string
+          id: boolean
+          inn: string
+          kpp: string
+          legal_address: string
+          ogrn: string
+          okpo: string
+          okved: string
+          phone: string
+          postal_address: string
+          short_name: string
+          updated_at: string
+          website: string
+        }
+        ComputedFields: never
+        Insert: {
+          acts_on_basis?: string
+          actual_address?: string
+          contact_comment?: string
+          director_genitive?: string
+          director_name?: string
+          director_position?: string
+          director_position_genitive?: string
+          email?: string
+          extra_emails?: string[]
+          extra_phones?: string[]
+          full_name?: string
+          id?: boolean
+          inn?: string
+          kpp?: string
+          legal_address?: string
+          ogrn?: string
+          okpo?: string
+          okved?: string
+          phone?: string
+          postal_address?: string
+          short_name?: string
+          updated_at?: string
+          website?: string
+        }
+        Update: {
+          acts_on_basis?: string
+          actual_address?: string
+          contact_comment?: string
+          director_genitive?: string
+          director_name?: string
+          director_position?: string
+          director_position_genitive?: string
+          email?: string
+          extra_emails?: string[]
+          extra_phones?: string[]
+          full_name?: string
+          id?: boolean
+          inn?: string
+          kpp?: string
+          legal_address?: string
+          ogrn?: string
+          okpo?: string
+          okved?: string
+          phone?: string
+          postal_address?: string
+          short_name?: string
+          updated_at?: string
+          website?: string
+        }
+        Relationships: []
+      }
+      organization_accounts: {
+        Row: {
+          account: string
+          bank: string
+          bik: string
+          correspondent_account: string
+          created_at: string
+          id: string
+          is_primary: boolean
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          account: string
+          bank: string
+          bik: string
+          correspondent_account?: string
+          created_at?: string
+          id?: string
+          is_primary?: boolean
+          status?: string
+        }
+        Update: {
+          account?: string
+          bank?: string
+          bik?: string
+          correspondent_account?: string
+          created_at?: string
+          id?: string
+          is_primary?: boolean
+          status?: string
+        }
+        Relationships: []
+      }
+      organization_license_files: {
+        Row: {
+          created_at: string
+          id: string
+          license_id: string
+          mime: string
+          name: string
+          path: string
+          size: number
+          uploaded_by: string | null
+          uploaded_by_name: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          license_id: string
+          mime?: string
+          name: string
+          path: string
+          size?: number
+          uploaded_by?: string | null
+          uploaded_by_name?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          license_id?: string
+          mime?: string
+          name?: string
+          path?: string
+          size?: number
+          uploaded_by?: string | null
+          uploaded_by_name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "organization_license_files_license_id_fkey"
+            columns: ["license_id"]
+            isOneToOne: false
+            referencedRelation: "organization_licenses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      organization_licenses: {
+        Row: {
+          authority: string
+          comment: string
+          created_at: string
+          id: string
+          is_default: boolean
+          issued_on: string | null
+          number: string
+          status: string
+          valid_until: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          authority?: string
+          comment?: string
+          created_at?: string
+          id?: string
+          is_default?: boolean
+          issued_on?: string | null
+          number: string
+          status?: string
+          valid_until?: string | null
+        }
+        Update: {
+          authority?: string
+          comment?: string
+          created_at?: string
+          id?: string
+          is_default?: boolean
+          issued_on?: string | null
+          number?: string
+          status?: string
+          valid_until?: string | null
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           avatar_url: string
