@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
 import { fillXml, findVariables, inspectTemplate, fillDocx, fillFileName } from '@/lib/docx-template';
+import { documentAccount, documentLicense, organizationValues, accountSchema } from '@/lib/organization';
 import { proposalValues, missingProposalData, missingMessage, validityText, type ProposalSource } from '@/lib/proposal';
 
 const p = (...runs: string[]) => `<w:p><w:pPr/>${runs.map(t => `<w:r><w:t>${t}</w:t></w:r>`).join('')}</w:p>`;
@@ -66,5 +67,32 @@ describe('данные коммерческого предложения', () =>
   it('требует хотя бы одну программу и пропускает полные данные', () => {
     expect(missingProposalData({ ...source, lines: [] }, [])).toEqual(['хотя бы одна программа']);
     expect(missingProposalData(source, ['cont.fio', 'manager.tel', 'poz.chas', 'poz.doc'])).toEqual([]);
+  });
+});
+
+describe('карточка организации в документах', () => {
+  const account = (bank: string, is_primary: boolean, status: string) => ({ bank, bik: '044525225', account: '40702810000000000001', correspondent_account: '', is_primary, status });
+  const license = (number: string, is_default: boolean, status: string) => ({ number, issued_on: '2021-03-05', authority: 'Министерство образования', status, is_default });
+  it('в документы идёт основной действующий счёт, архивный не подставляется', () => {
+    expect(documentAccount([account('А', false, 'active'), account('Б', true, 'active')])?.bank).toBe('Б');
+    expect(documentAccount([account('А', true, 'archived'), account('Б', false, 'active')])?.bank).toBe('Б');
+    expect(documentAccount([account('А', true, 'archived')])).toBeUndefined();
+  });
+  it('в документы идёт лицензия по умолчанию, только пока она действует', () => {
+    expect(documentLicense([license('1', false, 'Действует'), license('2', true, 'Действует')])?.number).toBe('2');
+    expect(documentLicense([license('1', true, 'Прекращена'), license('2', false, 'Действует')])?.number).toBe('2');
+  });
+  it('подставляет данные организации в переменные uc.*', () => {
+    const organization = { full_name: 'Общество с ограниченной ответственностью «Управление Безопасности»', short_name: 'ООО «Управление Безопасности»', inn: '5003136305', kpp: '500301001', ogrn: '1195027022717', legal_address: 'г. Видное', actual_address: '', postal_address: '', phone: '', email: '', website: '', director_position: 'Генеральный директор', director_name: 'Иванов Иван Иванович', director_position_genitive: 'Генерального директора', director_genitive: 'Иванова Ивана Ивановича', acts_on_basis: 'Устава' };
+    const values = proposalValues({ ...source, organization: { organization, accounts: [account('ПАО Сбербанк', true, 'active')], licenses: [license('Л035-01255', true, 'Действует')] } }).values;
+    expect(values['uc.name']).toBe('ООО «Управление Безопасности»'); expect(values['uc.fact_address']).toBe('г. Видное');
+    expect(values['uc.director_rod']).toBe('Иванова Ивана Ивановича'); expect(values['uc.bank']).toBe('ПАО Сбербанк');
+    expect(values['uc.license']).toBe('Л035-01255'); expect(values['uc.license_date']).toBe('05.03.2021');
+    expect(organizationValues(null)['uc.name']).toBe('');
+  });
+  it('счёт принимает только 20 цифр и БИК из 9 цифр', () => {
+    expect(accountSchema.safeParse({ bank: 'Банк', bik: '044525225', account: '40702810000000000001' }).success).toBe(true);
+    expect(accountSchema.safeParse({ bank: 'Банк', bik: '0445', account: '40702810000000000001' }).success).toBe(false);
+    expect(accountSchema.safeParse({ bank: 'Банк', bik: '044525225', account: '' }).success).toBe(false);
   });
 });
