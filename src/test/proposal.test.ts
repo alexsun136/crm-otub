@@ -15,6 +15,13 @@ const source: ProposalSource = {
   manager: { name: 'Кулаков Павел Андреевич', job_title: 'Ведущий менеджер', phone: '+7 (499) 500-38-60', email: 'sale@example.ru' },
 };
 
+describe('единица измерения в КП', () => {
+  it('подставляет единицу измерения позиции, а без неё оставляет пусто', () => {
+    const rows = proposalValues({ ...source, lines: [{ name: 'Охрана труда', hours: 40, quantity: 3, price: 2200, unit: 'Человек' }, { name: 'Аудит', hours: 0, quantity: 1, price: 100 }] }).rows;
+    expect(rows.map(r => r['poz.ed'])).toEqual(['Человек', '']);
+  });
+});
+
 describe('переменные шаблона Word', () => {
   it('находит переменную, разбитую Word на несколько фрагментов, и с пробелами внутри', () => {
     expect(findVariables(body(p('Получатель: {{', 'org.', 'name}}') + p('{{ manager. dolzhnost }}')))).toEqual(['org.name', 'manager.dolzhnost']);

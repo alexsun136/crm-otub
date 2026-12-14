@@ -26,6 +26,7 @@ async function contractRow(db: Db, id: string) {
   if (doc.data.demo) throw new Error('Демонстрационные записи доступны только для просмотра');
   return doc.data;
 }
+const ownPath = (documentId: string, path: string) => path.startsWith(`contracts/${documentId}/`) || path.startsWith(`files/${documentId}/`);
 async function removeStored(paths: string[]) {
   if (!paths.length) return; const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
   const removed = await supabaseAdmin.storage.from(documentBucket).remove(paths); if (removed.error) console.error('[crm] stored file cleanup failed', removed.error.message);
@@ -56,10 +57,10 @@ export async function generateAddendum(db: Db, userId: string, id: string) {
   return storeGeneratedFile({ template: template.data, ...filled, documentId: doc.id, addendumId: id, userId, fallback: `Доп. соглашение ${addendum.data.number} к договору ${doc.number}`, pattern: defaultFileNames['Допсоглашение'] });
 }
 export async function deleteAddendum(db: Db, id: string) {
-  const [uploads, generated] = await Promise.all([db.from('contract_files').select('path').eq('addendum_id', id), db.from('document_files').select('file_path').eq('addendum_id', id)]);
+  const [uploads, generated] = await Promise.all([db.from('contract_files').select('path,document_id').eq('addendum_id', id), db.from('document_files').select('file_path,document_id').eq('addendum_id', id)]);
   const removed = await db.from('contract_addenda').delete().eq('id', id).select('id').single();
   if (removed.error) fail(removed.error, 'addendum delete');
-  await removeStored([...(uploads.data ?? []).map(file => file.path), ...(generated.data ?? []).map(file => file.file_path)]);
+  await removeStored([...(uploads.data ?? []).filter(file => ownPath(file.document_id, file.path)).map(file => file.path), ...(generated.data ?? []).filter(file => ownPath(file.document_id, file.file_path)).map(file => file.file_path)]);
   return removed.data;
 }
 export async function saveInvoice(db: Db, userId: string, data: z.output<typeof invoiceSchema>) {
@@ -69,10 +70,10 @@ export async function saveInvoice(db: Db, userId: string, data: z.output<typeof 
   return result.data;
 }
 export async function deleteInvoice(db: Db, id: string) {
-  const files = await db.from('contract_files').select('path').eq('invoice_id', id);
+  const files = await db.from('contract_files').select('path,document_id').eq('invoice_id', id);
   const removed = await db.from('contract_invoices').delete().eq('id', id).select('id').single();
   if (removed.error) fail(removed.error, 'invoice delete');
-  await removeStored((files.data ?? []).map(file => file.path));
+  await removeStored((files.data ?? []).filter(file => ownPath(file.document_id, file.path)).map(file => file.path));
   return removed.data;
 }
 export type ContractUpload = { documentId: string; addendumId: string | null; invoiceId: string | null; kind: ContractFileKind; file: File };
@@ -84,21 +85,22 @@ export async function storeContractFile(db: Db, userId: string, input: ContractU
   const path = `contracts/${doc.id}/${crypto.randomUUID()}`;
   const uploaded = await supabaseAdmin.storage.from(documentBucket).upload(path, input.file, { contentType: input.file.type || 'application/octet-stream' });
   if (uploaded.error) { console.error('[crm] contract file upload failed', uploaded.error.message); throw new Error('Не удалось загрузить файл. Повторите попытку.'); }
-  const saved = await db.from('contract_files').insert({ document_id: doc.id, addendum_id: addendumId, invoice_id: input.invoiceId, kind, name: input.file.name.trim().slice(0, 250) || 'Файл', path, size: input.file.size, mime: input.file.type, uploaded_by: userId, uploaded_by_name: await employeeName(db, userId) }).select('id').single();
+  // The row is written by the server only (no insert right for employees): its path is later trusted for signing and removal.
+  const saved = await supabaseAdmin.from('contract_files').insert({ document_id: doc.id, addendum_id: addendumId, invoice_id: input.invoiceId, kind, name: input.file.name.trim().slice(0, 250) || 'Файл', path, size: input.file.size, mime: input.file.type, uploaded_by: userId, uploaded_by_name: await employeeName(db, userId) }).select('id').single();
   if (saved.error) { await removeStored([path]); fail(saved.error, 'contract file save'); }
   return saved.data;
 }
 export async function contractFileLink(db: Db, id: string) {
-  const file = await db.from('contract_files').select('name,path').eq('id', id).single();
-  if (file.error) throw new Error('Файл не найден или у вас нет к нему доступа');
+  const file = await db.from('contract_files').select('name,path,document_id').eq('id', id).single();
+  if (file.error || !ownPath(file.data.document_id, file.data.path)) throw new Error('Файл не найден или у вас нет к нему доступа');
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
   const signed = await supabaseAdmin.storage.from(documentBucket).createSignedUrl(file.data.path, 60);
   if (signed.error) { console.error('[crm] contract file link failed', signed.error.message); throw new Error('Не удалось открыть файл. Повторите попытку.'); }
   return { url: signed.data.signedUrl, name: file.data.name };
 }
 export async function deleteContractFile(db: Db, id: string) {
-  const removed = await db.from('contract_files').delete().eq('id', id).select('path').single();
+  const removed = await db.from('contract_files').delete().eq('id', id).select('path,document_id').single();
   if (removed.error) fail(removed.error, 'contract file delete');
-  await removeStored([removed.data.path]);
+  if (ownPath(removed.data.document_id, removed.data.path)) await removeStored([removed.data.path]);
   return { id };
 }

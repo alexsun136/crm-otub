@@ -169,6 +169,13 @@
       "when": 1797244923743,
       "tag": "0023_contracts",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797245704232,
+      "tag": "0024_contract_files_server_only",
+      "breakpoints": true
     }
   ]
 }

@@ -5,7 +5,7 @@ export const defaultValidDays = 60;
 export const vatOptions = ['в том числе НДС 5%', 'НДС не облагается'] as const;
 export const defaultVat: string = vatOptions[0];
 export const defaultFileName = '{{kp.number}} {{org.name}}';
-export type ProposalLine = { name: string; doc?: string | undefined; hours: number; quantity: number; price: number };
+export type ProposalLine = { name: string; doc?: string | undefined; hours: number; quantity: number; price: number; unit?: string | undefined };
 export type ProposalSource = {
   number: string; date: string; validDays: number; vat: string; extra: string; lines: ProposalLine[];
   client: { name: string; short_name: string; inn: string } | null;
@@ -28,7 +28,7 @@ export function proposalValues(source: ProposalSource): { values: Record<string,
       'kp.number': source.number, 'kp.date': y && m && d ? `${d}.${m}.${y}` : source.date, 'kp.srok': validityText(source.validDays), 'kp.itogo': amount(total), 'kp.nds': source.vat, 'kp.dop': source.extra,
       'manager.fio': source.manager?.name ?? '', 'manager.dolzhnost': source.manager?.job_title ?? '', 'manager.tel': source.manager?.phone ?? '', 'manager.email': source.manager?.email ?? '',
     },
-    rows: source.lines.map((line, index) => ({ 'poz.number': String(index + 1), 'poz.name': line.name, 'poz.doc': line.doc ?? '', 'poz.chas': line.hours ? String(line.hours) : '', 'poz.cena': amount(line.price), 'poz.kolichestvo': String(line.quantity), 'poz.summa': amount(lineSum(line)) })),
+    rows: source.lines.map((line, index) => ({ 'poz.number': String(index + 1), 'poz.name': line.name, 'poz.doc': line.doc ?? '', 'poz.chas': line.hours ? String(line.hours) : '', 'poz.ed': line.unit ?? '', 'poz.cena': amount(line.price), 'poz.kolichestvo': String(line.quantity), 'poz.summa': amount(lineSum(line)) })),
   };
 }
 const missingNames: Record<string, string> = { 'cont.fio': 'получатель (контактное лицо)', 'org.name': 'контрагент', 'manager.fio': 'ответственный менеджер' };
