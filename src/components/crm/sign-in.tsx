@@ -1,7 +1,7 @@
 import { useState, useEffect, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { LoaderCircle, CheckCircle2, Shield } from 'lucide-react';
+import { LoaderCircle, CheckCircle2, Shield, ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { supabase } from '@/integrations/supabase/client';
 import { logoQuery } from './shell';
@@ -9,12 +9,12 @@ import { useCrmAuth } from './auth';
 import { z } from 'zod';
 const credentials = z.object({ email: z.email(), password: z.string().min(8,'Пароль должен содержать не менее 8 символов').max(128) });
 const noAccount=(m:string)=>/signups? not allowed|signup.*disabled/i.test(m)?'Для этой почты нет учётной записи. Обратитесь к администратору CRM.':/banned/i.test(m)?'Доступ заблокирован. Обратитесь к администратору.':/[а-яё]/i.test(m)?m:'Не удалось войти. Повторите попытку.';
-const contacts = { phone: '+7 (495) 500-38-60', site: 'www.otub.ru', email: 'info@otub.ru' };
-/** Sign-in and recovery screens share one layout: the brand panel on the left, the form on the right. */
+/** Sign-in and recovery share a centered form and a corner brand mark. */
 function AuthLayout({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
   const { data: logo } = useQuery(logoQuery());
-  return <div className="auth-page"><aside className="auth-brand">{logo?.logo ? <img src={logo.logo} alt="Логотип" className="auth-logo"/> : <div className="auth-logo placeholder"><Shield size={74} strokeWidth={1.4}/></div>}<p className="auth-company">Учебно-консалтинговый центр<strong>«Управление Безопасности»</strong></p><address className="auth-contacts">Тел. <a href="tel:+74955003860">{contacts.phone}</a><br/>Сайт: <a href={`https://${contacts.site}`} target="_blank" rel="noreferrer">{contacts.site}</a><br/>Эл. почта: <a href={`mailto:${contacts.email}`}>{contacts.email}</a></address></aside>
-    <main className="auth-main"><div className="auth-panel"><h1>{title}</h1><p>{subtitle}</p>{children}</div></main></div>;
+  return <div className="auth-page"><header className="auth-brand">{logo?.logo ? <img src={logo.logo} alt="Логотип" className="auth-logo"/> : <><Shield size={56} strokeWidth={1.4}/><p className="auth-company">Управление<br/>Безопасности<small>Учебно-консалтинговый центр</small></p></>}</header>
+    <div className="auth-arcs" aria-hidden="true"><i/><i/><i/><i/></div>
+    <main className="auth-main"><div className="auth-panel"><h1>{title}</h1><p className="auth-subtitle">{subtitle}</p>{children}</div></main></div>;
 }
 export function SignIn() {
  const { user, ready }=useCrmAuth(); const navigate=useNavigate();const [mode,setMode]=useState<'login'|'forgot'>('login');const [email,setEmail]=useState('');const [password,setPassword]=useState('');const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [message,setMessage]=useState('');
@@ -25,8 +25,8 @@ export function SignIn() {
  else{const p=credentials.safeParse({email,password});if(!p.success)throw new Error(p.error.issues[0]?.message??'Проверьте поля');const r=await supabase.auth.signInWithPassword({email,password});if(r.error)throw new Error(r.error.message==='Invalid login credentials'?'Неверная почта или пароль':/banned/i.test(r.error.message)?'Доступ заблокирован. Обратитесь к администратору.':'Не удалось войти. Повторите попытку.');await navigate({to:'/'});}
  }catch(e){setError(noAccount(e instanceof Error?e.message:''));}finally{setBusy(false);}};
  const switchMode=(m:typeof mode)=>{setMode(m);setError('');setMessage('');};
- return <AuthLayout title={mode==='forgot'?'Восстановление доступа':'Вход в CRM'} subtitle={mode==='forgot'?'Отправим ссылку на вашу электронную почту':'Рады видеть вас в рабочем пространстве'}>
-  <div className="auth-card">{error&&<div className="form-error" role="alert">{error}</div>}{message?<div className="auth-message"><CheckCircle2 className="text-primary"/>{message}<Button variant="outline" onClick={()=>switchMode('login')}>Вернуться ко входу</Button></div>:<form onSubmit={e=>void submit(e)}><label className="form-field">Электронная почта<input className="field-input" type="email" value={email} onChange={e=>setEmail(e.target.value)} required maxLength={255} autoComplete="email" placeholder="name@company.ru"/></label>{mode==='login'&&<label className="form-field">Пароль<input className="field-input" type="password" value={password} onChange={e=>setPassword(e.target.value)} required minLength={8} maxLength={128} autoComplete="current-password" placeholder="Не менее 8 символов"/></label>}<button type="button" className="auth-link" onClick={()=>switchMode(mode==='login'?'forgot':'login')}>{mode==='login'?'Забыли пароль?':'Вернуться ко входу'}</button><Button disabled={busy} type="submit">{busy&&<LoaderCircle className="animate-spin"/>}{mode==='forgot'?'Отправить ссылку':'Войти'}</Button></form>}</div>
+ return <AuthLayout title={mode==='forgot'?'Восстановление доступа':'Авторизация'} subtitle={mode==='forgot'?'Отправим ссылку на вашу электронную почту':''}>
+  <div className="auth-card">{error&&<div className="form-error" role="alert">{error}</div>}{message?<div className="auth-message"><CheckCircle2 className="text-primary"/>{message}<Button variant="outline" onClick={()=>switchMode('login')}>Вернуться ко входу</Button></div>:<form onSubmit={e=>void submit(e)}><label className="form-field">Логин<input className="field-input" type="email" value={email} onChange={e=>setEmail(e.target.value)} required maxLength={255} autoComplete="email"/></label>{mode==='login'&&<label className="form-field">Пароль<input className="field-input" type="password" value={password} onChange={e=>setPassword(e.target.value)} required minLength={8} maxLength={128} autoComplete="current-password"/></label>}<button type="button" className="auth-link" onClick={()=>switchMode(mode==='login'?'forgot':'login')}>{mode==='login'?'Забыли пароль?':'Вернуться ко входу'}</button><Button disabled={busy} type="submit">{busy&&<LoaderCircle className="animate-spin"/>}{mode==='forgot'?'Отправить ссылку':'Войти'}{!busy&&<ArrowRight aria-hidden="true"/>}</Button></form>}</div>
   <p className="auth-note">Учётные записи создаёт администратор CRM.</p></AuthLayout>;
 }
 export function ResetPassword(){const {recovery,user,ready}=useCrmAuth();const [link,setLink]=useState<'recovery'|'setup'|null>(null);const [password,setPassword]=useState('');const [repeat,setRepeat]=useState('');const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [done,setDone]=useState(false);
