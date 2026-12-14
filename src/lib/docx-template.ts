@@ -71,6 +71,7 @@ export const templateVariables: TemplateVariable[] = [
   { key: 'contact.phone', label: 'Телефон контактного лица заказчика', group: 'Контактное лицо заказчика' },
   { key: 'contact.email', label: 'Электронная почта контактного лица заказчика', group: 'Контактное лицо заказчика' },
   { key: 'signer.full_name', label: 'ФИО руководителя заказчика', group: 'Подписант заказчика' },
+  { key: 'signer.short_name', label: 'Сокращённое ФИО руководителя заказчика (И. О. Фамилия)', group: 'Подписант заказчика' },
   { key: 'signer.full_name_genitive', label: 'ФИО руководителя заказчика в родительном падеже', group: 'Подписант заказчика' },
   { key: 'signer.position', label: 'Должность руководителя заказчика', group: 'Подписант заказчика' },
   { key: 'signer.position_genitive', label: 'Должность руководителя заказчика в родительном падеже', group: 'Подписант заказчика' },

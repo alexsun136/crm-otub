@@ -31,6 +31,13 @@ export type ContractSource = {
 };
 const ruDate = (value: string | null | undefined) => { const [y, m, d] = (value ?? '').split('-'); return y && m && d ? `${d}.${m}.${y}` : value ?? ''; };
 const total = (lines: ContractLine[]) => Math.round(lines.reduce((sum, line) => sum + lineSum(line), 0) * 100) / 100;
+/** Customer names are stored surname-first; signatures use initials before the surname. */
+function signerShortName(fullName: string): string {
+  const [surname, ...names] = fullName.trim().split(/\s+/).filter(Boolean);
+  if (!surname) return '';
+  const initials = names.map(name => `${name.charAt(0).toUpperCase()}.`).join(' ');
+  return initials ? `${initials} ${surname}` : surname;
+}
 /** Values of every variable for a contract; variables of other documents are present but empty, so none stays in the text as «{{…}}». */
 export function contractValues(source: ContractSource): { values: Record<string, string>; rows: Record<string, string>[] } {
   const c = source.client; const sum = total(source.lines); const person = c?.type === 'Физическое лицо' ? c.name : c?.type === 'Индивидуальный предприниматель' ? c.person_name : '';
@@ -46,6 +53,7 @@ export function contractValues(source: ContractSource): { values: Record<string,
       'contact.full_name': source.contact?.name ?? '', 'contact.position': source.contact?.position ?? '', 'contact.phone': source.contact?.phone ?? '', 'contact.email': source.contact?.email ?? '',
       // For a person or an entrepreneur the signer is the customer personally.
       'signer.full_name': c?.general_director || person, 'signer.full_name_genitive': c?.director_genitive || (person ? c?.name_genitive || person : ''), 'signer.position': c?.director_position ?? '', 'signer.position_genitive': c?.director_position_genitive ?? '',
+      'signer.short_name': signerShortName(c?.general_director || person),
       'signer.authority_basis': c?.acts_on_basis ?? '', 'signer.power_of_attorney': c?.poa_number ? `доверенность № ${c.poa_number}${c.poa_date ? ` от ${ruDate(c.poa_date)}` : ''}` : '',
       'org.name': c?.short_name || c?.name || '', 'org.inn': c?.inn ?? '', 'kp.number': source.proposal?.number ?? '', 'kp.date': ruDate(source.proposal?.date ?? ''), 'kp.nds': source.vat,
       'cont.fio': source.contact?.name ?? '', 'cont.dolzhnost': source.contact?.position ?? '', 'cont.tel': source.contact?.phone ?? '', 'cont.email': source.contact?.email ?? '',

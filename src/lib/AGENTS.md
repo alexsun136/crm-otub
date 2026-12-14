@@ -9,4 +9,5 @@
 - A contract is a documents row; its agreements, invoices and uploaded files are child tables whose row rules follow the contract, read and deleted through the caller's session; a contract_files row is inserted only by server code (employees have no insert or update right) and its path must sit under contracts/<document id>/, because that path is later signed and removed with the service role.
 - Proposal, contract and agreement files are all built by storeGeneratedFile from values computed in a pure module (proposal.ts, contract.ts); a new document kind adds its values there, not a second generator.
 - Contract values start from every catalog variable set to an empty string, so a variable of another document kind never stays in the text as {{…}}.
+- Customer signer abbreviations are derived in contract.ts from the same full name as signer.full_name, with initials before the surname; do not change the surname-first client-card formatter.
 - Statuses of proposals and contracts are separate directory kinds (document_status, contract_status), checked per document kind in the database trigger.

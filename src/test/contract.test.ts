@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { addendumSchema, addendumValues, contractValues, missingContractData, templateFits, type ContractSource } from '@/lib/contract';
-import { inspectTemplate } from '@/lib/docx-template';
+import { fillDocx, fillFileName, inspectTemplate, templateVariables } from '@/lib/docx-template';
 import { numberInWords, rublesInWords } from '@/lib/money-words';
 import { missingMessage } from '@/lib/proposal';
-import { strToU8, zipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 
 const source: ContractSource = {
   number: '3-2026/УЦ', date: '2026-12-14', vat: 'НДС не облагается', paymentTerms: '100% предоплата', comment: '',
@@ -51,11 +51,33 @@ describe('переменные договора', () => {
     expect(rows).toHaveLength(2);
     expect(rows[1]).toMatchObject({ 'poz.number': '2', 'poz.ed': 'Человек', 'poz.cena': '1 500,50', 'poz.kolichestvo': '2', 'poz.summa': '3 001' });
   });
+  it.each([
+    ['Иванов Иван Иванович', 'И. И. Иванов'],
+    ['  Солнцев   Александр  Олегович  ', 'А. О. Солнцев'],
+    ['Петрова Анна', 'А. Петрова'],
+    ['Иванов И. И.', 'И. И. Иванов'],
+    ['Салтыков-Щедрин Михаил Евграфович', 'М. Е. Салтыков-Щедрин'],
+    ['Иванов', 'Иванов'],
+    ['   ', ''],
+  ])('сокращает ФИО «%s» в подпись «%s»', (name, expected) => {
+    expect(contractValues({ ...source, client: { ...source.client!, general_director: name } }).values['signer.short_name']).toBe(expected);
+  });
+  it('показывает новую переменную в каталоге и подставляет её в DOCX и имя файла', () => {
+    expect(templateVariables).toContainEqual({ key: 'signer.short_name', label: 'Сокращённое ФИО руководителя заказчика (И. О. Фамилия)', group: 'Подписант заказчика' });
+    const file = zipSync({ 'word/document.xml': strToU8('<w:document><w:body><w:p><w:r><w:t>Подпись: {{signer.short_name}}</w:t></w:r></w:p></w:body></w:document>') });
+    expect(inspectTemplate(file)).toMatchObject({ ok: true, variables: ['signer.short_name'], unknown: [] });
+    const result = unzipSync(fillDocx(file, values, rows));
+    const xml = strFromU8(result['word/document.xml']!);
+    expect(xml).toContain('Подпись: И. И. Иванов');
+    expect(xml).not.toContain('{{signer.short_name}}');
+    expect(fillFileName('Договор {{signer.short_name}}', values, 'Договор')).toBe('Договор И. И. Иванов');
+  });
   it('для физического лица подписант — сам заказчик', () => {
     const person = contractValues({ ...source, client: { ...source.client!, type: 'Физическое лицо', name: 'Сидоров Пётр Ильич', name_genitive: 'Сидорова Петра Ильича', general_director: '', director_genitive: '' } }).values;
     expect(person['customer.person_name']).toBe('Сидоров Пётр Ильич');
     expect(person['signer.full_name']).toBe('Сидоров Пётр Ильич');
     expect(person['signer.full_name_genitive']).toBe('Сидорова Петра Ильича');
+    expect(person['signer.short_name']).toBe('П. И. Сидоров');
   });
   it('не оставляет в тексте переменные других документов', () => {
     expect(values['agreement.number']).toBe('');
@@ -75,6 +97,7 @@ describe('дополнительное соглашение', () => {
     expect(values['agreement.changes']).toBe('Срок оказания услуг продлён');
     expect(values['agreement.total_words']).toBe('Пятнадцать тысяч рублей 00 копеек');
     expect(values['contract.number']).toBe('3-2026/УЦ');
+    expect(values['signer.short_name']).toBe('И. И. Иванов');
   });
   it('пустая стоимость в форме остаётся пустой, а не нулём', () => {
     const base = { document_id: '11111111-2222-4333-8444-555555555555', date: '2027-01-20' };
