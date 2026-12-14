@@ -335,6 +335,200 @@ export type Database = {
           },
         ]
       }
+      contract_addenda: {
+        Row: {
+          changes: string
+          created_at: string
+          created_by: string | null
+          date: string
+          document_id: string
+          id: string
+          number: number
+          template_id: string | null
+          total: number | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          changes?: string
+          created_at?: string
+          created_by?: string | null
+          date?: string
+          document_id: string
+          id?: string
+          number?: number
+          template_id?: string | null
+          total?: number | null
+          updated_at?: string
+        }
+        Update: {
+          changes?: string
+          created_at?: string
+          created_by?: string | null
+          date?: string
+          document_id?: string
+          id?: string
+          number?: number
+          template_id?: string | null
+          total?: number | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "contract_addenda_document_id_fkey"
+            columns: ["document_id"]
+            isOneToOne: false
+            referencedRelation: "documents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "contract_addenda_template_id_fkey"
+            columns: ["template_id"]
+            isOneToOne: false
+            referencedRelation: "document_templates"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      contract_counters: {
+        Row: {
+          value: number
+          year: number
+        }
+        ComputedFields: never
+        Insert: {
+          value?: number
+          year: number
+        }
+        Update: {
+          value?: number
+          year?: number
+        }
+        Relationships: []
+      }
+      contract_files: {
+        Row: {
+          addendum_id: string | null
+          created_at: string
+          document_id: string
+          id: string
+          invoice_id: string | null
+          kind: string
+          mime: string
+          name: string
+          path: string
+          size: number
+          uploaded_by: string | null
+          uploaded_by_name: string
+        }
+        ComputedFields: never
+        Insert: {
+          addendum_id?: string | null
+          created_at?: string
+          document_id: string
+          id?: string
+          invoice_id?: string | null
+          kind?: string
+          mime?: string
+          name: string
+          path: string
+          size?: number
+          uploaded_by?: string | null
+          uploaded_by_name?: string
+        }
+        Update: {
+          addendum_id?: string | null
+          created_at?: string
+          document_id?: string
+          id?: string
+          invoice_id?: string | null
+          kind?: string
+          mime?: string
+          name?: string
+          path?: string
+          size?: number
+          uploaded_by?: string | null
+          uploaded_by_name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "contract_files_addendum_id_fkey"
+            columns: ["addendum_id"]
+            isOneToOne: false
+            referencedRelation: "contract_addenda"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "contract_files_document_id_fkey"
+            columns: ["document_id"]
+            isOneToOne: false
+            referencedRelation: "documents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "contract_files_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "contract_invoices"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      contract_invoices: {
+        Row: {
+          addendum_id: string | null
+          amount: number
+          comment: string
+          created_at: string
+          created_by: string | null
+          created_by_name: string
+          date: string
+          document_id: string
+          id: string
+          number: string
+        }
+        ComputedFields: never
+        Insert: {
+          addendum_id?: string | null
+          amount?: number
+          comment?: string
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string
+          date: string
+          document_id: string
+          id?: string
+          number: string
+        }
+        Update: {
+          addendum_id?: string | null
+          amount?: number
+          comment?: string
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string
+          date?: string
+          document_id?: string
+          id?: string
+          number?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "contract_invoices_addendum_id_fkey"
+            columns: ["addendum_id"]
+            isOneToOne: false
+            referencedRelation: "contract_addenda"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "contract_invoices_document_id_fkey"
+            columns: ["document_id"]
+            isOneToOne: false
+            referencedRelation: "documents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       deals: {
         Row: {
           amount: number
@@ -449,6 +643,7 @@ export type Database = {
       }
       document_files: {
         Row: {
+          addendum_id: string | null
           created_at: string
           created_by: string | null
           data: NonNullable<Json>
@@ -463,6 +658,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          addendum_id?: string | null
           created_at?: string
           created_by?: string | null
           data?: NonNullable<Json>
@@ -476,6 +672,7 @@ export type Database = {
           version: number
         }
         Update: {
+          addendum_id?: string | null
           created_at?: string
           created_by?: string | null
           data?: NonNullable<Json>
@@ -489,6 +686,13 @@ export type Database = {
           version?: number
         }
         Relationships: [
+          {
+            foreignKeyName: "document_files_addendum_id_fkey"
+            columns: ["addendum_id"]
+            isOneToOne: false
+            referencedRelation: "contract_addenda"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "document_files_document_id_fkey"
             columns: ["document_id"]
@@ -508,6 +712,7 @@ export type Database = {
       document_templates: {
         Row: {
           category: string
+          client_types: string[]
           created_at: string
           description: string
           domains: string[]
@@ -525,6 +730,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           category?: string
+          client_types?: string[]
           created_at?: string
           description?: string
           domains?: string[]
@@ -541,6 +747,7 @@ export type Database = {
         }
         Update: {
           category?: string
+          client_types?: string[]
           created_at?: string
           description?: string
           domains?: string[]
@@ -574,6 +781,7 @@ export type Database = {
           number: string
           owner_id: string | null
           payment_terms: string
+          proposal_id: string | null
           status: string
           template_id: string | null
           total: number
@@ -598,6 +806,7 @@ export type Database = {
           number: string
           owner_id?: string | null
           payment_terms?: string
+          proposal_id?: string | null
           status?: string
           template_id?: string | null
           total?: number
@@ -621,6 +830,7 @@ export type Database = {
           number?: string
           owner_id?: string | null
           payment_terms?: string
+          proposal_id?: string | null
           status?: string
           template_id?: string | null
           total?: number
@@ -655,6 +865,13 @@ export type Database = {
             columns: ["employee_id"]
             isOneToOne: false
             referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "documents_proposal_id_fkey"
+            columns: ["proposal_id"]
+            isOneToOne: false
+            referencedRelation: "documents"
             referencedColumns: ["id"]
           },
           {

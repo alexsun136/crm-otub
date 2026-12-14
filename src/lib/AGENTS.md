@@ -4,5 +4,9 @@
 - The client form suggests genitive forms from src/lib/declension.ts and overwrites a dependent field only while it still holds the previous suggestion, so manual corrections survive.
 - Document templates are .docx files filled by src/lib/docx-template.ts (fflate, pure) on the server; the browser uses the same module only to validate an upload, so one variable catalog serves both and no Word library enters the server bundle.
 - Each generation inserts a document_files row (version, template version, data snapshot) and a new stored file; nothing rewrites an issued file, so later edits to cards, services or templates cannot change it.
-- Proposal numbers come from a database trigger with a per-year counter and are frozen on update; app code never composes a proposal number.
+- Proposal and contract numbers come from a database trigger with a per-year counter per kind and are frozen on update; app code never composes a document number.
 - A document preview is the template filled in the browser (same docx-template module) and drawn by src/vendor/docx-preview.js inside a shadow root; the server only returns the values and a signed template link, so no preview file is stored and the Word renderer never enters the server bundle.
+- A contract is a documents row; its agreements, invoices and uploaded files are child tables whose row rules follow the contract, written through the caller's session; only the stored bytes go through the service role (crm-documents, contracts/<document id>/<uuid>), so access cannot drift from the contract's.
+- Proposal, contract and agreement files are all built by storeGeneratedFile from values computed in a pure module (proposal.ts, contract.ts); a new document kind adds its values there, not a second generator.
+- Contract values start from every catalog variable set to an empty string, so a variable of another document kind never stays in the text as {{…}}.
+- Statuses of proposals and contracts are separate directory kinds (document_status, contract_status), checked per document kind in the database trigger.

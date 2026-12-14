@@ -1,0 +1,113 @@
+import { describe, expect, it } from 'vitest';
+import { addendumSchema, addendumValues, contractValues, missingContractData, templateFits, type ContractSource } from '@/lib/contract';
+import { inspectTemplate } from '@/lib/docx-template';
+import { numberInWords, rublesInWords } from '@/lib/money-words';
+import { missingMessage } from '@/lib/proposal';
+import { strToU8, zipSync } from 'fflate';
+
+const source: ContractSource = {
+  number: '3-2026/УЦ', date: '2026-12-14', vat: 'НДС не облагается', paymentTerms: '100% предоплата', comment: '',
+  lines: [{ name: 'Охрана труда', doc: 'Удостоверение', hours: 40, quantity: 3, price: 2200, unit: 'Человек' }, { name: 'Пожарная безопасность', hours: 16, quantity: 2, price: 1500.5, unit: 'Человек' }],
+  client: { type: 'Организация', name: 'Общество с ограниченной ответственностью «Ромашка»', short_name: 'ООО «Ромашка»', person_name: '', name_genitive: 'Общества с ограниченной ответственностью «Ромашка»', inn: '5003136305', kpp: '500301001', ogrn: '1195027022717', address: 'г. Видное, ул. Школьная, д. 1', actual_address: '', postal_address: '', bank: 'ПАО Сбербанк', account: '40702810000000000001', correspondent_account: '30101810400000000225', bik: '044525225', phones: ['+7 (900) 000-00-00'], email: 'info@example.ru', general_director: 'Иванов Иван Иванович', director_genitive: 'Иванова Ивана Ивановича', director_position: 'Генеральный директор', director_position_genitive: 'Генерального директора', acts_on_basis: 'Устава', poa_number: '', poa_date: null },
+  contact: { name: 'Петрова Анна Сергеевна', phone: '+7 (900) 111-11-11', email: 'petrova@example.ru', position: 'Специалист по охране труда' },
+  manager: { name: 'Кулаков Павел Андреевич', job_title: 'Ведущий менеджер', phone: '+7 (499) 500-38-60', email: 'sale@example.ru' },
+  proposal: { number: 'КП-2026/0004', date: '2026-12-08' },
+};
+
+describe('сумма прописью', () => {
+  it('пишет рубли словами, копейки цифрами', () => {
+    expect(rublesInWords(9601)).toBe('Девять тысяч шестьсот один рубль 00 копеек');
+    expect(rublesInWords(12500.5)).toBe('Двенадцать тысяч пятьсот рублей 50 копеек');
+    expect(rublesInWords(2002)).toBe('Две тысячи два рубля 00 копеек');
+    expect(rublesInWords(0)).toBe('Ноль рублей 00 копеек');
+  });
+  it('согласует тысячи и миллионы', () => {
+    expect(numberInWords(21000)).toBe('двадцать одна тысяча');
+    expect(numberInWords(1000000)).toBe('один миллион');
+    expect(numberInWords(5111014)).toBe('пять миллионов сто одиннадцать тысяч четырнадцать');
+  });
+});
+
+describe('переменные договора', () => {
+  const { values, rows } = contractValues(source);
+  it('подставляет номер, дату, стоимость и порядок оплаты', () => {
+    expect(values['contract.number']).toBe('3-2026/УЦ');
+    expect(values['contract.date']).toBe('14.12.2026');
+    expect(values['contract.total']).toBe('9 601');
+    expect(values['contract.total_words']).toBe('Девять тысяч шестьсот один рубль 00 копеек');
+    expect(values['contract.payment_terms']).toBe('100% предоплата');
+  });
+  it('берёт реквизиты заказчика и руководителя из карточки контрагента', () => {
+    expect(values['customer.full_name']).toBe('Общество с ограниченной ответственностью «Ромашка»');
+    expect(values['customer.kpp']).toBe('500301001');
+    expect(values['customer.bank_account']).toBe('40702810000000000001');
+    expect(values['customer.postal_address']).toBe('г. Видное, ул. Школьная, д. 1');
+    expect(values['signer.full_name_genitive']).toBe('Иванова Ивана Ивановича');
+    expect(values['signer.authority_basis']).toBe('Устава');
+    expect(values['contact.email']).toBe('petrova@example.ru');
+    expect(values['kp.number']).toBe('КП-2026/0004');
+  });
+  it('даёт по строке на услугу с единицей измерения и суммой', () => {
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toMatchObject({ 'poz.number': '2', 'poz.ed': 'Человек', 'poz.cena': '1 500,50', 'poz.kolichestvo': '2', 'poz.summa': '3 001' });
+  });
+  it('для физического лица подписант — сам заказчик', () => {
+    const person = contractValues({ ...source, client: { ...source.client!, type: 'Физическое лицо', name: 'Сидоров Пётр Ильич', name_genitive: 'Сидорова Петра Ильича', general_director: '', director_genitive: '' } }).values;
+    expect(person['customer.person_name']).toBe('Сидоров Пётр Ильич');
+    expect(person['signer.full_name']).toBe('Сидоров Пётр Ильич');
+    expect(person['signer.full_name_genitive']).toBe('Сидорова Петра Ильича');
+  });
+  it('не оставляет в тексте переменные других документов', () => {
+    expect(values['agreement.number']).toBe('');
+    expect(values['kp.srok']).toBe('');
+  });
+  it('шаблон с переменными договора проходит проверку', () => {
+    const xml = '<w:document><w:body><w:p><w:r><w:t>Договор {{contract.number}} от {{contract.date}}, {{customer.full_name}}, {{signer.position_genitive}}, {{agreement.changes}}</w:t></w:r></w:p></w:body></w:document>';
+    expect(inspectTemplate(zipSync({ 'word/document.xml': strToU8(xml) }))).toMatchObject({ ok: true, unknown: [] });
+  });
+});
+
+describe('дополнительное соглашение', () => {
+  it('берёт данные договора и добавляет свои номер, дату и изменения', () => {
+    const { values } = addendumValues(source, { number: 2, date: '2027-01-20', changes: 'Срок оказания услуг продлён', total: 15000 });
+    expect(values['agreement.number']).toBe('2');
+    expect(values['agreement.date']).toBe('20.01.2027');
+    expect(values['agreement.changes']).toBe('Срок оказания услуг продлён');
+    expect(values['agreement.total_words']).toBe('Пятнадцать тысяч рублей 00 копеек');
+    expect(values['contract.number']).toBe('3-2026/УЦ');
+  });
+  it('пустая стоимость в форме остаётся пустой, а не нулём', () => {
+    const base = { document_id: '11111111-2222-4333-8444-555555555555', date: '2027-01-20' };
+    expect(addendumSchema.parse({ ...base, total: null }).total).toBeNull();
+    expect(addendumSchema.parse({ ...base, total: '1500.50' }).total).toBe(1500.5);
+    expect(addendumSchema.safeParse({ ...base, total: '-1' }).success).toBe(false);
+  });
+  it('без новой стоимости оставляет её пустой', () => {
+    expect(addendumValues(source, { number: 1, date: '2027-01-20', changes: '', total: null }).values['agreement.total']).toBe('');
+  });
+});
+
+describe('выбор шаблона и проверка перед формированием', () => {
+  const template = { status: 'active', category: 'Договор', domains: ['training'], client_types: ['Физическое лицо'] };
+  it('шаблон для физлиц не предлагается организации', () => {
+    expect(templateFits(template, { category: 'Договор', domain: 'training', clientType: 'Организация' })).toBe(false);
+    expect(templateFits(template, { category: 'Договор', domain: 'training', clientType: 'Физическое лицо' })).toBe(true);
+  });
+  it('шаблон без отметок подходит любому заказчику, но только своей категории, разделу и в статусе «Активен»', () => {
+    const any = { ...template, client_types: [] };
+    expect(templateFits(any, { category: 'Договор', domain: 'training', clientType: 'Организация' })).toBe(true);
+    expect(templateFits(any, { category: 'Допсоглашение', domain: 'training', clientType: 'Организация' })).toBe(false);
+    expect(templateFits(any, { category: 'Договор', domain: 'safety', clientType: 'Организация' })).toBe(false);
+    expect(templateFits({ ...any, status: 'draft' }, { category: 'Договор', domain: 'training' })).toBe(false);
+  });
+  it('называет недостающие обязательные данные', () => {
+    const missing = missingContractData({ ...source, contact: null, client: { ...source.client!, account: '' } }, ['contact.full_name', 'customer.bank_account', 'customer.inn']);
+    expect(missing).toEqual(['контактное лицо', 'расчётный счёт заказчика']);
+    expect(missingMessage(missing, 'договор')).toBe('Невозможно сформировать договор: не указаны контактное лицо и расчётный счёт заказчика.');
+  });
+  it('для соглашения требует описание изменений, если оно обязательно в шаблоне', () => {
+    const filled = addendumValues(source, { number: 1, date: '2027-01-20', changes: '', total: null });
+    expect(missingContractData(source, ['agreement.changes'], filled)).toEqual(['описание изменений']);
+    expect(missingContractData(source, ['contract.number', 'poz.ed'])).toEqual([]);
+  });
+});

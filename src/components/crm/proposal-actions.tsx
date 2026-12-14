@@ -11,7 +11,7 @@ export async function saveFile(url: string, name: string) {
   const response = await fetch(url); if (!response.ok) throw new Error('Не удалось скачать файл. Повторите попытку.');
   const link = document.createElement('a'); link.href = URL.createObjectURL(await response.blob()); link.download = name; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
 }
-export const documentVersions = (data: CrmData, documentId: string) => data.documentFiles.filter(file => file.document_id === documentId).sort((a, b) => b.version - a.version);
+export const documentVersions = (data: CrmData, documentId: string) => data.documentFiles.filter(file => file.document_id === documentId && !file.addendum_id).sort((a, b) => b.version - a.version);
 /** Generating a file and downloading one, shared by the documents table and the preview dialog. */
 export function useProposalFiles() {
   const { refresh } = useCrm(); const generateFn = useServerFn(generateDocument); const linkFn = useServerFn(documentFileLink);

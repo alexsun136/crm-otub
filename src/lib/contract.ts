@@ -1,0 +1,86 @@
+// What goes into a contract or a supplementary agreement, which template fits and what blocks generation. Pure: shared by the forms, the server and tests.
+import { z } from 'zod';
+import { isRowVariable, templateVariables, variableLabel } from './docx-template';
+import { rublesInWords } from './money-words';
+import { organizationValues, type OrganizationSource } from './organization';
+import { amount, lineSum } from './proposal';
+
+export const templateCategories = ['Предложение', 'Договор', 'Допсоглашение'] as const;
+export type TemplateCategory = (typeof templateCategories)[number];
+/** File name used when the template sets none. */
+export const defaultFileNames: Record<TemplateCategory, string> = { Предложение: '{{kp.number}} {{org.name}}', Договор: 'Договор {{contract.number}} {{customer.short_name}}', Допсоглашение: 'Доп. соглашение {{agreement.number}} к договору {{contract.number}}' };
+export const paymentOptions = ['100% предоплата', 'Постоплата', 'Предоплата 50%, остаток 50% после оказания услуг'] as const;
+export const contractFileKinds = { scan: 'Скан подписанного документа', edited: 'Отредактированный Word', invoice: 'Счёт', other: 'Другой файл' } as const;
+export type ContractFileKind = keyof typeof contractFileKinds;
+
+/** A template is offered when it is active, belongs to the section and suits the customer's type (no types marked = any customer). */
+export function templateFits(template: { status: string; category: string; domains: string[]; client_types: string[] }, need: { category: TemplateCategory; domain: string; clientType?: string | undefined }) {
+  return template.status === 'active' && template.category === need.category && template.domains.includes(need.domain) && (template.client_types.length === 0 || !need.clientType || template.client_types.includes(need.clientType));
+}
+
+export type ContractLine = { name: string; doc?: string | undefined; hours: number; quantity: number; price: number; unit?: string | undefined };
+export type ContractClient = { type: string; name: string; short_name: string; person_name: string; name_genitive: string; inn: string; kpp: string; ogrn: string; address: string; actual_address: string; postal_address: string; bank: string; account: string; correspondent_account: string; bik: string; phones: string[]; email: string; general_director: string; director_genitive: string; director_position: string; director_position_genitive: string; acts_on_basis: string; poa_number: string; poa_date: string | null };
+export type ContractSource = {
+  number: string; date: string; vat: string; paymentTerms: string; comment: string; lines: ContractLine[];
+  client: ContractClient | null;
+  contact: { name: string; phone: string; email: string; position: string } | null;
+  manager: { name: string; job_title: string; phone: string; email: string } | null;
+  organization?: OrganizationSource | null | undefined;
+  /** The proposal the contract was made from, if any. */
+  proposal?: { number: string; date: string } | null | undefined;
+};
+const ruDate = (value: string | null | undefined) => { const [y, m, d] = (value ?? '').split('-'); return y && m && d ? `${d}.${m}.${y}` : value ?? ''; };
+const total = (lines: ContractLine[]) => Math.round(lines.reduce((sum, line) => sum + lineSum(line), 0) * 100) / 100;
+/** Values of every variable for a contract; variables of other documents are present but empty, so none stays in the text as «{{…}}». */
+export function contractValues(source: ContractSource): { values: Record<string, string>; rows: Record<string, string>[] } {
+  const c = source.client; const sum = total(source.lines); const person = c?.type === 'Физическое лицо' ? c.name : c?.type === 'Индивидуальный предприниматель' ? c.person_name : '';
+  const blank = Object.fromEntries(templateVariables.filter(v => !v.row).map(v => [v.key, '']));
+  return {
+    values: {
+      ...blank, ...organizationValues(source.organization),
+      'contract.number': source.number, 'contract.date': ruDate(source.date), 'contract.total': amount(sum), 'contract.total_words': rublesInWords(sum), 'contract.payment_terms': source.paymentTerms, 'contract.vat': source.vat, 'contract.comment': source.comment,
+      'customer.full_name': c?.name ?? '', 'customer.short_name': c?.short_name || c?.name || '', 'customer.full_name_genitive': c?.name_genitive || c?.name || '', 'customer.inn': c?.inn ?? '', 'customer.kpp': c?.kpp ?? '', 'customer.ogrn': c?.ogrn ?? '',
+      'customer.legal_address': c?.address ?? '', 'customer.postal_address': c?.postal_address || c?.address || '', 'customer.address': c?.address || c?.actual_address || c?.postal_address || '',
+      'customer.bank_name': c?.bank ?? '', 'customer.bank_account': c?.account ?? '', 'customer.bank_corr_account': c?.correspondent_account ?? '', 'customer.bank_bik': c?.bik ?? '',
+      'customer.person_name': person, 'customer.phone': c?.phones[0] ?? '', 'customer.email': c?.email ?? '',
+      'contact.full_name': source.contact?.name ?? '', 'contact.position': source.contact?.position ?? '', 'contact.phone': source.contact?.phone ?? '', 'contact.email': source.contact?.email ?? '',
+      // For a person or an entrepreneur the signer is the customer personally.
+      'signer.full_name': c?.general_director || person, 'signer.full_name_genitive': c?.director_genitive || (person ? c?.name_genitive || person : ''), 'signer.position': c?.director_position ?? '', 'signer.position_genitive': c?.director_position_genitive ?? '',
+      'signer.authority_basis': c?.acts_on_basis ?? '', 'signer.power_of_attorney': c?.poa_number ? `доверенность № ${c.poa_number}${c.poa_date ? ` от ${ruDate(c.poa_date)}` : ''}` : '',
+      'org.name': c?.short_name || c?.name || '', 'org.inn': c?.inn ?? '', 'kp.number': source.proposal?.number ?? '', 'kp.date': ruDate(source.proposal?.date ?? ''), 'kp.nds': source.vat,
+      'cont.fio': source.contact?.name ?? '', 'cont.dolzhnost': source.contact?.position ?? '', 'cont.tel': source.contact?.phone ?? '', 'cont.email': source.contact?.email ?? '',
+      'manager.fio': source.manager?.name ?? '', 'manager.dolzhnost': source.manager?.job_title ?? '', 'manager.tel': source.manager?.phone ?? '', 'manager.email': source.manager?.email ?? '',
+    },
+    rows: source.lines.map((line, index) => ({ 'poz.number': String(index + 1), 'poz.name': line.name, 'poz.doc': line.doc ?? '', 'poz.chas': line.hours ? String(line.hours) : '', 'poz.ed': line.unit ?? '', 'poz.cena': amount(line.price), 'poz.kolichestvo': String(line.quantity), 'poz.summa': amount(lineSum(line)) })),
+  };
+}
+export type AddendumSource = { number: number; date: string; changes: string; total: number | null };
+/** An agreement takes everything from its contract and adds its own number, date, changes and (optional) new cost. */
+export function addendumValues(source: ContractSource, addendum: AddendumSource): { values: Record<string, string>; rows: Record<string, string>[] } {
+  const filled = contractValues(source);
+  return { values: { ...filled.values, 'agreement.number': String(addendum.number), 'agreement.date': ruDate(addendum.date), 'agreement.changes': addendum.changes, 'agreement.total': addendum.total === null ? '' : amount(addendum.total), 'agreement.total_words': addendum.total === null ? '' : rublesInWords(addendum.total) }, rows: filled.rows };
+}
+const missingNames: Record<string, string> = { 'contact.full_name': 'контактное лицо', 'customer.full_name': 'заказчик', 'manager.fio': 'ответственный менеджер', 'agreement.changes': 'описание изменений' };
+const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+/** What still has to be filled in before the file can be generated; an empty list means it can. `filled` replaces the contract values (an agreement passes its own). */
+export function missingContractData(source: ContractSource, required: string[], filled: { values: Record<string, string>; rows: Record<string, string>[] } = contractValues(source)): string[] {
+  const missing: string[] = []; const add = (text: string) => { if (!missing.includes(text)) missing.push(text); };
+  if (!source.client) add('заказчик');
+  if (!source.lines.length) add('хотя бы одна услуга');
+  source.lines.forEach((line, index) => {
+    if (!line.name.trim()) add(`наименование в позиции № ${index + 1}`);
+    if (!Number.isInteger(line.quantity) || line.quantity < 1) add(`количество в позиции № ${index + 1}`);
+    if (!Number.isFinite(line.price) || line.price < 0) add(`цена в позиции № ${index + 1}`);
+  });
+  for (const key of required) {
+    if (isRowVariable(key)) { if (key !== 'poz.name' && key !== 'poz.kolichestvo' && key !== 'poz.cena') filled.rows.forEach((row, index) => { if (!(row[key] ?? '').trim()) add(`${lower(variableLabel(key))} в позиции № ${index + 1}`); }); }
+    else if (!(filled.values[key] ?? '').trim()) add(missingNames[key] ?? lower(variableLabel(key)));
+  }
+  return missing;
+}
+
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Укажите дату');
+export const addendumSchema = z.object({ id: z.uuid().optional(), document_id: z.uuid(), date, changes: z.string().trim().max(5000, 'Описание изменений — не длиннее 5000 символов').default(''), total: z.union([z.null(), z.coerce.number().min(0, 'Стоимость не может быть отрицательной').max(1e12)]).default(null), template_id: z.uuid().nullable().default(null) });
+export type AddendumInput = z.input<typeof addendumSchema>;
+export const invoiceSchema = z.object({ document_id: z.uuid(), addendum_id: z.uuid().nullable().default(null), number: z.string().trim().min(1, 'Укажите номер счёта').max(80), date, amount: z.coerce.number('Укажите сумму счёта').min(0, 'Сумма не может быть отрицательной').max(1e12), comment: z.string().trim().max(1000).default('') });
+export type InvoiceInput = z.input<typeof invoiceSchema>;

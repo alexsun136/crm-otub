@@ -13,7 +13,8 @@ const sections: { kind: DirectoryKind; title: string; description: string }[] = 
   { kind: 'client_status', title: 'Статусы контрагентов', description: 'Используются в карточке и списке контрагентов.' },
   { kind: 'deal_stage', title: 'Этапы сделок', description: 'Обозначают текущий этап воронки продаж.' },
   { kind: 'task_status', title: 'Статусы задач', description: 'Помогают отслеживать выполнение задач.' },
-  { kind: 'document_status', title: 'Статусы документов', description: 'Применяются к предложениям и договорам.' },
+  { kind: 'document_status', title: 'Статусы коммерческих предложений', description: 'Применяются к коммерческим предложениям.' },
+  { kind: 'contract_status', title: 'Статусы договоров', description: 'Применяются к договорам.' },
   { kind: 'client_source', title: 'Источники клиентов', description: 'Доступны в поле «Источник обращения» контрагента.' },
 ];
 

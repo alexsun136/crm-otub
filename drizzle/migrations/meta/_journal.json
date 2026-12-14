@@ -162,6 +162,13 @@
       "when": 1797239499775,
       "tag": "0022_close_guest_access",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797244923743,
+      "tag": "0023_contracts",
+      "breakpoints": true
     }
   ]
 }

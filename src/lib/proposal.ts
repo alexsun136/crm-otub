@@ -14,7 +14,7 @@ export type ProposalSource = {
   /** Our own organisation card; absent in previews of data that has none. */
   organization?: OrganizationSource | null;
 };
-const amount = (value: number) => new Intl.NumberFormat('ru-RU', { minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 2 }).format(value).replace(/[\u00a0\u202f]/g, ' ');
+export const amount = (value: number) => new Intl.NumberFormat('ru-RU', { minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 2 }).format(value).replace(/[\u00a0\u202f]/g, ' ');
 export function plural(count: number, one: string, few: string, many: string) { const n = Math.abs(count) % 100; const d = n % 10; return n > 10 && n < 20 ? many : d === 1 ? one : d >= 2 && d <= 4 ? few : many; }
 export const validityText = (days: number) => `${days} ${plural(days, 'календарный день', 'календарных дня', 'календарных дней')}`;
 export const lineSum = (line: { quantity: number; price: number }) => Math.round(line.quantity * line.price * 100) / 100;
@@ -49,7 +49,7 @@ export function missingProposalData(source: ProposalSource, required: string[]):
   }
   return missing;
 }
-export function missingMessage(missing: string[]): string {
+export function missingMessage(missing: string[], what = 'КП'): string {
   if (!missing.length) return ''; const last = missing[missing.length - 1] ?? '';
-  return `Невозможно сформировать КП: не указаны ${missing.length === 1 ? last : `${missing.slice(0, -1).join(', ')} и ${last}`}.`;
+  return `Невозможно сформировать ${what}: не указаны ${missing.length === 1 ? last : `${missing.slice(0, -1).join(', ')} и ${last}`}.`;
 }
