@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import type { Database } from '@/integrations/supabase/types';
 import { friendlyError } from './crm-rules';
 import { requireAdmin } from './crm.server';
-import { pngSize, type TemplateImage } from './docx-template';
+import { isCompletePng, type TemplateImage } from './docx-template';
 import { facsimileAllowed, facsimileKindNames, facsimileKinds, facsimileMaxSize, facsimileProblem, type FacsimileKind, type OrganizationSource, type accountSchema, type licenseSchema, type organizationSchema } from './organization';
 
 type Db = SupabaseClient<Database>;
@@ -85,9 +85,9 @@ export async function licenseFileAction(db: Db, userId: string, action: 'url' | 
 }
 
 /** The signature and stamp are given only to an employee an administrator allowed; the row is read as the caller, so a blocked employee gets nothing. */
-export async function requireFacsimile(db: Db, userId: string) {
+export async function requireFacsimile(db: Db, userId: string, message = 'У вас нет права формировать документы с подписью и печатью. Его выдаёт администратор в разделе «Сотрудники».') {
   const row = await db.from('user_roles').select('role,facsimile').eq('user_id', userId).maybeSingle();
-  if (row.error || !facsimileAllowed(row.data)) throw new Error('У вас нет права формировать документы с подписью и печатью. Его выдаёт администратор в разделе «Сотрудники».');
+  if (row.error || !facsimileAllowed(row.data)) throw new Error(message);
 }
 // Which pictures the template asks for. Service role: call only after requireFacsimile and after the document row was read as the caller.
 async function facsimileFiles(templateVariables: string[]) {
@@ -122,7 +122,7 @@ export async function storeFacsimile(db: Db, userId: string, kind: FacsimileKind
   await requireAdmin(db, userId);
   if (file.size > facsimileMaxSize) throw new Error('Изображение больше 2 МБ');
   const data = new Uint8Array(await file.arrayBuffer());
-  if (!pngSize(data)) throw new Error('Загрузите изображение в формате PNG, лучше с прозрачным фоном');
+  if (!isCompletePng(data)) throw new Error('Файл не читается как изображение PNG. Загрузите PNG, лучше с прозрачным фоном.');
   const column = facsimileKinds[kind].path;
   const current = await db.from('organization').select('signature_path,stamp_path').eq('id', true).single();
   if (current.error) fail(current.error, 'facsimile card read');

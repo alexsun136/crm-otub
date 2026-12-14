@@ -196,6 +196,26 @@ export function pngSize(data: Uint8Array): { width: number; height: number } | n
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength); const width = view.getUint32(16); const height = view.getUint32(20);
   return width > 0 && height > 0 ? { width, height } : null;
 }
+export function crc32(data: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of data) { crc ^= byte; for (let bit = 0; bit < 8; bit++) crc = crc & 1 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1; }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+/** A whole PNG file: header first, picture data, end mark last, every block intact. pngSize alone accepts a cut-off file. */
+export function isCompletePng(data: Uint8Array): boolean {
+  if (!pngSize(data)) return false;
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength); let at = 8; let first = true; let pixels = false;
+  while (at + 12 <= data.length) {
+    const length = view.getUint32(at); const end = at + 12 + length; if (end > data.length) return false;
+    const type = String.fromCharCode(...data.subarray(at + 4, at + 8));
+    if (first && (type !== 'IHDR' || length !== 13)) return false;
+    if (crc32(data.subarray(at + 4, at + 8 + length)) !== view.getUint32(at + 8 + length)) return false;
+    if (type === 'IDAT') pixels = true;
+    if (type === 'IEND') return pixels && end === data.length;
+    first = false; at = end;
+  }
+  return false;
+}
 const emuPerMm = 36000; const docPrMark = 'CRM_PICTURE_ID';
 // A picture floating in front of the text: it starts where the variable stood, so the text around it does not move.
 function pictureXml(relId: string, name: string, widthMm: number, size: { width: number; height: number }, rise = 0.5): string {

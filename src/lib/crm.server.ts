@@ -328,10 +328,12 @@ export async function generateProposal(db: Db, userId: string, documentId: strin
   const images = facsimile ? await (await import('./organization.server')).facsimileImages(db, userId, context.template.variables) : [];
   return storeGeneratedFile({ template: context.template, values: context.values, rows: context.rows, documentId, addendumId: null, userId, fallback: context.fallback, pattern: context.pattern, images });
 }
-export async function proposalFileUrl(db: Db, fileId: string) {
+export async function proposalFileUrl(db: Db, userId: string, fileId: string) {
   // Read through the caller's session: the row is visible only with access to the document itself.
-  const file = await db.from('document_files').select('file_path,file_name').eq('id', fileId).single();
+  const file = await db.from('document_files').select('file_path,file_name,facsimile').eq('id', fileId).single();
   if (file.error) throw new Error('Файл не найден или у вас нет к нему доступа');
+  // A stamped file carries the signature and stamp pictures inside, so it is given out under the same right as the pictures.
+  if (file.data.facsimile) await (await import('./organization.server')).requireFacsimile(db, userId, 'Файл сформирован с подписью и печатью. Скачать его может сотрудник, которому администратор дал это право в разделе «Сотрудники».');
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
   const signed = await supabaseAdmin.storage.from(documentBucket).createSignedUrl(file.data.file_path, 60);
   if (signed.error) { console.error('[crm] proposal link failed', signed.error.message); throw new Error('Не удалось открыть файл. Повторите попытку.'); }

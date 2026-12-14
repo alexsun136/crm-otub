@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { fillDocx, inspectTemplate, pngSize } from '@/lib/docx-template';
+import { strFromU8, strToU8, unzipSync, zipSync, zlibSync } from 'fflate';
+import { crc32, fillDocx, inspectTemplate, isCompletePng, pngSize } from '@/lib/docx-template';
 import { facsimileAllowed, facsimileProblem } from '@/lib/organization';
 
 // The first 24 bytes of a PNG are enough to read its size: 200 × 100 pixels here.
@@ -58,5 +58,20 @@ describe('signature and stamp in a Word file', () => {
   });
   it('reads the size of a PNG and rejects other files', () => {
     expect(pngSize(png)).toEqual({ width: 200, height: 100 }); expect(pngSize(strToU8('not a picture, just some text here'))).toBeNull();
+  });
+});
+
+describe('an uploaded picture must be a whole PNG', () => {
+  const chunk = (type: string, body: Uint8Array) => { const out = new Uint8Array(12 + body.length); const view = new DataView(out.buffer); view.setUint32(0, body.length); out.set(strToU8(type), 4); out.set(body, 8); view.setUint32(8 + body.length, crc32(out.subarray(4, 8 + body.length))); return out; };
+  const join = (...parts: Uint8Array[]) => { const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0)); let at = 0; for (const part of parts) { out.set(part, at); at += part.length; } return out; };
+  const head = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  // One transparent pixel.
+  const whole = join(head, chunk('IHDR', new Uint8Array([0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0])), chunk('IDAT', zlibSync(new Uint8Array([0, 0, 0, 0, 0]))), chunk('IEND', new Uint8Array()));
+  it('accepts a complete file', () => { expect(isCompletePng(whole)).toBe(true); });
+  it('rejects a cut-off file, a damaged block and a header without picture data', () => {
+    expect(isCompletePng(png)).toBe(false);
+    expect(isCompletePng(whole.subarray(0, whole.length - 5))).toBe(false);
+    const damaged = whole.slice(); damaged[40] = (damaged[40] ?? 0) ^ 0xff; expect(isCompletePng(damaged)).toBe(false);
+    expect(isCompletePng(join(head, chunk('IHDR', new Uint8Array([0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0])), chunk('IEND', new Uint8Array())))).toBe(false);
   });
 });

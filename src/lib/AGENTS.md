@@ -13,3 +13,4 @@
 - Statuses of proposals and contracts are separate directory kinds (document_status, contract_status), checked per document kind in the database trigger.
 - Signature and stamp pictures live in the private crm-documents bucket under facsimile/ and are put into a file only by the server, after requireFacsimile (admin role, or the facsimile mark on the caller's user_roles row read as the caller); the mark is never read from the browser's copy of the roles.
 - A picture variable (image: true in the variable catalog) is filled by fillDocx from TemplateImage bytes and is blank without them; it never hides its paragraph and cannot be a required variable, so a document looks the same with and without the pictures.
+- A generated file marked facsimile is signed for download only after requireFacsimile, because the pictures can be extracted from it; an uploaded picture must pass isCompletePng before it replaces the stored one.
