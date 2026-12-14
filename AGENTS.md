@@ -49,3 +49,4 @@ use the editor.
 - Contact persons entered in the new-client form are saved after the client through the same contact server function the card uses, one call per person; a failed contact is reported to the user and never rolls back the created card.
 - Templates and generated files live in the private crm-documents bucket with no storage policies: only server functions reach it with the service role, after reading the template or document row through the caller's session.
 - Downloads from storage are fetched and saved in the browser under the stored file name (saveFile), because a signed-link download mangles Cyrillic names.
+- The contract window keeps its main actions in the header and the document in a scrolling viewer; zoom is a DocumentSheet prop (fit follows the first page), so other document previews can reuse it instead of scaling on their own.
