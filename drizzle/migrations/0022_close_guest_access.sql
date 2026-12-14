@@ -1,0 +1,11 @@
+DROP POLICY IF EXISTS client_contacts_demo ON public.client_contacts;
+DROP POLICY IF EXISTS clients_demo ON public.clients;
+DROP POLICY IF EXISTS contacts_demo ON public.contacts;
+DROP POLICY IF EXISTS deals_demo ON public.deals;
+DROP POLICY IF EXISTS documents_demo ON public.documents;
+DROP POLICY IF EXISTS employees_demo ON public.employees;
+DROP POLICY IF EXISTS interactions_demo ON public.interactions;
+DROP POLICY IF EXISTS tasks_demo ON public.tasks;
+REVOKE ALL ON public.client_contacts, public.clients, public.contacts, public.deals, public.documents, public.employees, public.interactions, public.tasks FROM anon;
+REVOKE EXECUTE ON FUNCTION public.crm_overview() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.crm_overview() TO authenticated, service_role;
