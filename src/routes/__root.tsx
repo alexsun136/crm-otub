@@ -14,8 +14,7 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { Toaster } from "@/components/ui/sonner";
 import { CrmAuthProvider } from "@/components/crm/auth";
-import { CrmStoreProvider, demoQuery } from "@/components/crm/store";
-import { CrmShell } from "@/components/crm/shell";
+import { CrmStoreProvider } from "@/components/crm/store";
 
 function NotFoundComponent() {
   return (
@@ -78,7 +77,6 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
 }
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-  loader: ({ context }) => { return context.queryClient.ensureQueryData(demoQuery()).then(() => undefined); },
   head: () => ({
     // Replace these placeholders with the app's name and description when first building the app.
     // Each content route, / included, must still set its own head(). Never add og:image or
@@ -131,7 +129,7 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <CrmAuthProvider><CrmStoreProvider><CrmShell><Outlet /></CrmShell></CrmStoreProvider></CrmAuthProvider>
+      <CrmAuthProvider><CrmStoreProvider><Outlet /></CrmStoreProvider></CrmAuthProvider>
       <Toaster richColors position="bottom-right" />
     </QueryClientProvider>
   );

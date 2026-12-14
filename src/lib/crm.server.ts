@@ -2,7 +2,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/integrations/supabase/types';
 import type { z } from 'zod';
 import type { CrmData, DirectoryEntry, DirectoryKind, DuplicateMatch, Overview, Service, ServiceDirection } from './crm-types';
-import { directoryBehaviorValues, directoryValueByBehavior, duplicateClients, friendlyError, loadFailed, todayDate, type DuplicateProbe, type clientSchema, type contactActionSchema } from './crm-rules';
+import { accessClosed, directoryBehaviorValues, directoryValueByBehavior, duplicateClients, friendlyError, loadFailed, todayDate, type DuplicateProbe, type clientSchema, type contactActionSchema } from './crm-rules';
 import { shortPersonName } from './declension';
 import { lineSchema } from './crm-rules';
 import { fillDocx, fillFileName, inspectTemplate } from './docx-template';
@@ -83,6 +83,8 @@ function makeDemoOverview(clients: CrmData['clients'], deals: CrmData['deals'], 
 }
 
 export async function readCrm(db: SupabaseClient<Database>, userId: string | null): Promise<CrmData> {
+  // A blocked employee may still hold a valid token: stop here so the browser ends that session.
+  if (userId) { const active = await db.rpc('crm_is_active'); if (active.error || active.data !== true) throw new Error(accessClosed); }
   const directoriesRequest = userId ? db.from('directories').select('*').order('position').limit(500) : null;
   const overviewRequest = userId ? db.rpc('crm_overview') : null;
   const catalogRequest = userId ? Promise.all([db.from('service_directions').select('*').order('number').limit(500), db.from('services').select('*').order('name').limit(2000)]) : null;
@@ -129,7 +131,7 @@ export async function saveClientRecord(db: Db, userId: string, data: z.output<ty
 /** Looks through every employee's clients, so a manager is warned about a card they cannot open. */
 export async function findDuplicates(db: Db, probe: DuplicateProbe): Promise<DuplicateMatch[]> {
   // The search below bypasses row rules, so a blocked employee with a still-valid session is stopped here.
-  const active = await db.rpc('crm_is_active'); if (active.error || active.data !== true) throw new Error('Доступ к системе закрыт. Обратитесь к администратору.');
+  const active = await db.rpc('crm_is_active'); if (active.error || active.data !== true) throw new Error(accessClosed);
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
   const columns = 'id,number,name,short_name,inn,kpp,ogrn,phones,email,employee_id';
   const base = () => supabaseAdmin.from('clients').select(columns).eq('demo', false).limit(20);

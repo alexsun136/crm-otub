@@ -14,7 +14,6 @@ const documentInput = z.object({ entity: z.literal('document'), ...assigned, cli
 const interactionInput = z.object({ entity: z.literal('interaction'), id, client_id: z.uuid(), text: z.string().trim().min(1).max(3000), kind: z.enum(['Звонок','Письмо','Встреча','Заметка']) });
 export const saveSchema = z.discriminatedUnion('entity', [dealInput, taskInput, documentInput, interactionInput]);
 export type SaveInput = z.input<typeof saveSchema>;
-export const getDemoCrm = createServerFn({ method: 'GET' }).handler(() => readCrm(publicClient(), null));
 export const getPrivateCrm = createServerFn({ method: 'GET' }).middleware([requireSupabaseAuth]).handler(({ context }) => readCrm(context.supabase, context.userId));
 export const saveRecord = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => saveSchema.parse(input)).handler(async ({ data, context }) => {
   const db = context.supabase; const supervisorResult = await db.rpc('is_supervisor'); if (supervisorResult.error) throw new Error(friendlyError(supervisorResult.error)); const supervisor = supervisorResult.data === true;
@@ -69,16 +68,28 @@ export const changeDirectory = createServerFn({ method: 'POST' }).middleware([re
   if (result.error) { console.error('[crm] directory change failed', result.error.message); throw new Error(friendlyError(result.error)); }
   return { id: result.data };
 });
-export const employeeSchema = z.object({ name: z.string().trim().min(1, 'Укажите имя и фамилию').max(120), email: z.email('Укажите корректную электронную почту').max(255), job_title: z.string().trim().max(120).default('Менеджер'), role: z.enum(['admin','leader','manager']), password: z.string().min(8, 'Временный пароль должен быть не короче 8 символов').max(128) });
+// The employee sets the password personally through a one-time link sent to their e-mail; nobody else ever knows it.
+const appOrigin = z.url().max(200).refine(value => /^https?:\/\/[^/]+$/.test(value), 'Неверный адрес приложения');
+export const employeeSchema = z.object({ name: z.string().trim().min(1, 'Укажите имя и фамилию').max(120), email: z.email('Укажите корректную электронную почту').max(255), job_title: z.string().trim().max(120).default('Менеджер'), role: z.enum(['admin','leader','manager']), origin: appOrigin });
 // Accounts are created only here: public sign-up is disabled, so the admin check below is the single entry point for new employees.
 export const createEmployee = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => employeeSchema.parse(input)).handler(async ({ data, context }) => {
   await requireAdmin(context.supabase, context.userId);
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
-  const created = await supabaseAdmin.auth.admin.createUser({ email: data.email, password: data.password, email_confirm: true, user_metadata: { display_name: data.name } });
-  if (created.error || !created.data.user) { const m = created.error?.message ?? ''; console.error('[crm] create employee failed', m); throw new Error(/already|registered|exists/i.test(m) ? 'Сотрудник с такой почтой уже есть' : /weak|pwned|password/i.test(m) ? 'Пароль слишком простой, выберите другой' : 'Не удалось создать учётную запись. Повторите попытку.'); }
+  const created = await supabaseAdmin.auth.admin.inviteUserByEmail(data.email, { data: { display_name: data.name }, redirectTo: `${data.origin}/reset-password?setup=1` });
+  if (created.error || !created.data.user) { const m = created.error?.message ?? ''; console.error('[crm] create employee failed', m); throw new Error(/already|registered|exists/i.test(m) ? 'Сотрудник с такой почтой уже есть' : /rate limit/i.test(m) ? 'Слишком много писем за час. Повторите попытку позже.' : 'Не удалось создать учётную запись. Повторите попытку.'); }
   const uid = created.data.user.id;
   const e = await supabaseAdmin.from('employees').update({ job_title: data.job_title || 'Менеджер' }).eq('user_id', uid); if (e.error) throw new Error(friendlyError(e.error));
   if (data.role !== 'manager') { const r = await supabaseAdmin.from('user_roles').update({ role: data.role }).eq('user_id', uid); if (r.error) throw new Error(friendlyError(r.error)); }
+  return { success: true };
+});
+export const sendPasswordLink = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ user_id: z.uuid(), origin: appOrigin }).parse(input)).handler(async ({ data, context }) => {
+  await requireAdmin(context.supabase, context.userId);
+  const employee = await context.supabase.from('employees').select('email,active').eq('user_id', data.user_id).single();
+  if (employee.error || !employee.data.email) throw new Error('Сотрудник не найден');
+  if (!employee.data.active) throw new Error('Доступ сотрудника заблокирован. Сначала верните доступ.');
+  const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+  const sent = await supabaseAdmin.auth.resetPasswordForEmail(employee.data.email, { redirectTo: `${data.origin}/reset-password?setup=1` });
+  if (sent.error) { console.error('[crm] password link failed', sent.error.message); throw new Error(/rate limit/i.test(sent.error.message) ? 'Слишком много писем за час. Повторите попытку позже.' : 'Не удалось отправить письмо. Повторите попытку.'); }
   return { success: true };
 });
 export const setEmployeeAccess = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ user_id: z.uuid(), active: z.boolean() }).parse(input)).handler(async ({ data, context }) => {
@@ -88,6 +99,7 @@ export const setEmployeeAccess = createServerFn({ method: 'POST' }).middleware([
   const banned = await supabaseAdmin.auth.admin.updateUserById(data.user_id, { ban_duration: data.active ? 'none' : '876000h' });
   if (banned.error) { console.error('[crm] access change failed', banned.error.message); throw new Error('Не удалось изменить доступ. Повторите попытку.'); }
   const e = await supabaseAdmin.from('employees').update({ active: data.active }).eq('user_id', data.user_id); if (e.error) throw new Error(friendlyError(e.error));
+  // The ban stops new sign-ins and token renewal; an already issued token is cut off by crm_is_active() in every table rule and in readCrm.
   return { success: true };
 });
 export const catalogSchema = z.discriminatedUnion('action', [

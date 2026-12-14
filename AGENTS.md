@@ -30,8 +30,11 @@ use the editor.
 <!-- LOVABLE:END -->
 
 ## CRM architecture
-- Keep CRM entity reads and writes in authenticated server functions with database RLS; public pages show only read-only fictitious demo rows so private client data never reaches anonymous visitors.
+- Keep CRM entity reads and writes in authenticated server functions with database RLS; every CRM page lives under src/routes/_authenticated (client-only gate, shell rendered there) and only /auth and /reset-password are public — there is no guest or demo view, and anon has no table access beyond the logo.
 - Store one-to-one profile fields in profiles and privileges exclusively in user_roles; public sign-up stays disabled and accounts are created only by an admin server function (service-role client after a has_role check); the auth trigger creates the profile, directory entry and manager role, and only an existing admin promotes others (no self-service first admin).
+- Sign-in is e-mail and password only; social providers stay disabled. New employees are invited by e-mail and set their own password on /reset-password?setup=1, so no password passes through an admin.
+- readCrm refuses a caller for whom crm_is_active() is false and the store signs that browser out: a blocked employee's still-valid token must not keep a session open.
+- The organisation card (organization* tables) is admin-only by RLS; documents get its values through readOrganizationSource (service role) only after the document row was read as the caller.
 - Enforce ownership in database triggers, not only in server functions: the record owner is derived from the responsible employee, child rows inherit the client's owner, and role rows cannot be self-edited or leave the app without an admin — direct API calls must hit the same rules.
 - Server functions return Russian, user-actionable errors through friendlyError and log the technical text server-side only.
 - Persist document positions as JSON on the document and recompute totals in a database trigger; positions share their parent document's lifecycle and access rules.

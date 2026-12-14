@@ -15,7 +15,7 @@ import type { FormState } from './forms';
 import { ListInput } from './client-form';
 import { Status } from './views';
 
-const route = getRouteApi('/clients_/$clientId');
+const route = getRouteApi('/_authenticated/clients_/$clientId');
 const fullDate = (value: string | null) => value ? new Date(value).toLocaleDateString('ru-RU') : '';
 const fileSize = (bytes: number) => bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} КБ` : `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} МБ`;
 type Row = [label: string, value: ReactNode];

@@ -16,7 +16,6 @@ export function Brand({ compact = false }: { compact?: boolean }) { const { data
 export function CrmShell({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false); const [mobile, setMobile] = useState(false); const { user, signOut } = useCrmAuth(); const { data } = useCrm();
   const path = useRouterState({ select: s => s.location.pathname });
-  if (path === '/auth' || path === '/reset-password') return children;
   const role = data?.roles.find(r => r.user_id === user?.id)?.role;
   const name = data?.profile?.display_name ?? 'Гость';
   const completed = directoryValueByBehavior(data?.directories ?? [], 'task_status', 'completed', 'Выполнена');

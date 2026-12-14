@@ -98,6 +98,7 @@ export const fullDate = (value: string) => new Date(value).toLocaleDateString('r
 export const todayDate = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Moscow' });
 export const pageHead = (title: string) => ({ meta: [{ title: `${title} · Управление Безопасности` }, { name: 'description', content: `${title} — CRM учебного центра «Управление Безопасности».` }, { property: 'og:title', content: `${title} · Управление Безопасности` }, { property: 'og:description', content: `Рабочее пространство учебного центра: ${title.toLowerCase()}.` }, { property: 'og:type', content: 'website' }, { name: 'twitter:card', content: 'summary_large_image' }] });
 export const roleNames = { admin: 'Администратор', leader: 'Руководитель', manager: 'Менеджер' } as const;
+export const accessClosed = 'Доступ к системе закрыт. Обратитесь к администратору.';
 export const saveFailed = 'Не удалось сохранить данные. Повторите попытку.';
 export const loadFailed = 'Не удалось загрузить данные. Проверьте подключение и повторите попытку.';
 /** Turns a database or network failure into a message the employee can act on; never leaks technical text. */
