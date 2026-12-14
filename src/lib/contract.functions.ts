@@ -6,13 +6,13 @@ import { contractFileLink, deleteAddendum, deleteContractFile, deleteInvoice, ge
 
 export const saveContractAddendum = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => addendumSchema.parse(input)).handler(({ data, context }) => saveAddendum(context.supabase, context.userId, data));
 export const saveContractInvoice = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => invoiceSchema.parse(input)).handler(({ data, context }) => saveInvoice(context.supabase, context.userId, data));
-const action = z.object({ action: z.enum(['addendum_delete', 'addendum_generate', 'invoice_delete', 'file_url', 'file_delete']), id: z.uuid() });
+const action = z.object({ action: z.enum(['addendum_delete', 'addendum_generate', 'invoice_delete', 'file_url', 'file_delete']), id: z.uuid(), facsimile: z.boolean().optional() });
 export type ContractAction = z.infer<typeof action>;
 /** One entry point for the small actions of the contract card; every branch reads its row as the caller first. */
 export const changeContract = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => action.parse(input)).handler(async ({ data, context }) => {
   const db = context.supabase; const empty = { url: null as string | null, name: '', fileId: null as string | null, version: null as number | null };
   if (data.action === 'file_url') return { ...empty, ...(await contractFileLink(db, data.id)) };
-  if (data.action === 'addendum_generate') { const file = await generateAddendum(db, context.userId, data.id); return { ...empty, fileId: file.id, version: file.version }; }
+  if (data.action === 'addendum_generate') { const file = await generateAddendum(db, context.userId, data.id, data.facsimile === true); return { ...empty, fileId: file.id, version: file.version }; }
   if (data.action === 'addendum_delete') await deleteAddendum(db, data.id);
   else if (data.action === 'invoice_delete') await deleteInvoice(db, data.id);
   else await deleteContractFile(db, data.id);

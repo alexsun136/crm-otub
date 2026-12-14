@@ -1,5 +1,5 @@
 // What goes into a generated commercial proposal and what blocks its generation. Pure: shared by the form, the server and tests.
-import { isRowVariable, variableLabel } from './docx-template';
+import { isImageVariable, isRowVariable, variableLabel } from './docx-template';
 import { organizationValues, type OrganizationSource } from './organization';
 export const defaultValidDays = 60;
 export const vatOptions = ['в том числе НДС 5%', 'НДС не облагается'] as const;
@@ -44,6 +44,7 @@ export function missingProposalData(source: ProposalSource, required: string[]):
     if (!Number.isFinite(line.price) || line.price < 0) missing.push(`цена в позиции № ${index + 1}`);
   });
   for (const key of required) {
+    if (isImageVariable(key)) continue;
     if (isRowVariable(key)) rows.forEach((row, index) => { if (!(row[key] ?? '').trim()) { const text = `${lower(variableLabel(key))} в позиции № ${index + 1}`; if (!missing.some(m => m.endsWith(`в позиции № ${index + 1}`) && (key === 'poz.kolichestvo' || key === 'poz.name' || key === 'poz.cena'))) missing.push(text); } });
     else if (!(values[key] ?? '').trim()) { const text = missingNames[key] ?? lower(variableLabel(key)); if (!missing.includes(text)) missing.push(text); }
   }

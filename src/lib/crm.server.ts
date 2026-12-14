@@ -5,7 +5,7 @@ import type { CrmData, DirectoryEntry, DirectoryKind, DuplicateMatch, Overview, 
 import { accessClosed, directoryBehaviorValues, directoryValueByBehavior, duplicateClients, friendlyError, loadFailed, todayDate, type DuplicateProbe, type clientSchema, type contactActionSchema } from './crm-rules';
 import { shortPersonName } from './declension';
 import { lineSchema } from './crm-rules';
-import { fillDocx, fillFileName, inspectTemplate } from './docx-template';
+import { fillDocx, fillFileName, inspectTemplate, type TemplateImage } from './docx-template';
 import { defaultFileName, missingMessage, missingProposalData, proposalValues, type ProposalSource } from './proposal';
 import { contractValues, defaultFileNames, missingContractData, type TemplateCategory } from './contract';
 
@@ -90,7 +90,7 @@ export async function readCrm(db: SupabaseClient<Database>, userId: string | nul
   const overviewRequest = userId ? db.rpc('crm_overview') : null;
   const catalogRequest = userId ? Promise.all([db.from('service_directions').select('*').order('number').limit(500), db.from('services').select('*').order('name').limit(2000)]) : null;
   const filesRequest = userId ? db.from('client_files').select('*').order('created_at', { ascending: false }).limit(1000) : null;
-  const templatesRequest = userId ? Promise.all([db.from('document_templates').select('*').order('name').limit(300), db.from('document_files').select('id,document_id,addendum_id,version,template_id,template_name,template_version,file_path,file_name,created_by,created_at').order('version', { ascending: false }).limit(3000)]) : null;
+  const templatesRequest = userId ? Promise.all([db.from('document_templates').select('*').order('name').limit(300), db.from('document_files').select('id,document_id,addendum_id,version,template_id,template_name,template_version,file_path,file_name,facsimile,created_by,created_at').order('version', { ascending: false }).limit(3000)]) : null;
   const contractRequest = userId ? Promise.all([db.from('contract_addenda').select('*').order('number').limit(2000), db.from('contract_invoices').select('*').order('date', { ascending: false }).limit(3000), db.from('contract_files').select('*').order('created_at', { ascending: false }).limit(5000)]) : null;
   // Row rules return these only to an administrator; everyone else gets an empty card.
   const organizationRequest = userId ? Promise.all([db.from('organization').select('*').maybeSingle(), db.from('organization_accounts').select('*').order('created_at').limit(100), db.from('organization_licenses').select('*').order('created_at').limit(200), db.from('organization_license_files').select('*').order('created_at').limit(1000)]) : null;
@@ -113,7 +113,7 @@ export async function readCrm(db: SupabaseClient<Database>, userId: string | nul
   const [organization, organizationAccounts, organizationLicenses, licenseFiles] = organizationRequest ? await organizationRequest : [{ data: null, error: null }, { data: [], error: null }, { data: [], error: null }, { data: [], error: null }];
   for (const result of [clients, deals, tasks, documents, employees, contacts, interactions, clientContacts, files, directories, overview, serviceDirections, services, templates, documentFiles, addenda, invoices, contractFiles, organization, organizationAccounts, organizationLicenses, licenseFiles]) if (result.error) { console.error('[crm] load failed', result.error.message); throw new Error(friendlyError(result.error, loadFailed)); }
   let profile = null; let roles: CrmData['roles'] = [];
-  if (userId) { const [p, r] = await Promise.all([db.from('profiles').select('*').eq('id', userId).single(), db.from('user_roles').select('user_id,role').limit(200)]); if (p.error) { console.error('[crm] profile load failed', p.error.message); throw new Error(friendlyError(p.error, loadFailed)); } profile = p.data; roles = r.data ?? []; }
+  if (userId) { const [p, r] = await Promise.all([db.from('profiles').select('*').eq('id', userId).single(), db.from('user_roles').select('user_id,role,facsimile').limit(200)]); if (p.error) { console.error('[crm] profile load failed', p.error.message); throw new Error(friendlyError(p.error, loadFailed)); } profile = p.data; roles = r.data ?? []; }
   return { clients: clients.data ?? [], deals: deals.data ?? [], tasks: tasks.data ?? [], documents: documents.data ?? [], employees: employees.data ?? [], contacts: contacts.data ?? [], clientContacts: clientContacts.data ?? [], files: files.data ?? [], interactions: interactions.data ?? [], directories: directories.data ?? [], serviceDirections: serviceDirections.data ?? [], services: services.data ?? [], templates: templates.data ?? [], documentFiles: documentFiles.data ?? [], addenda: addenda.data ?? [], invoices: invoices.data ?? [], contractFiles: contractFiles.data ?? [], organization: organization.data ?? null, organizationAccounts: organizationAccounts.data ?? [], organizationLicenses: organizationLicenses.data ?? [], licenseFiles: licenseFiles.data ?? [], overview: overview.data as Overview, profile, roles, userId };
 }
 
@@ -291,21 +291,23 @@ async function documentContext(db: Db, documentId: string) {
   return { doc: doc.data, template: template.data, ...proposalValues(source), missing: missingProposalData(source, template.data.required_vars), what: 'КП', fallback: `КП ${doc.data.number}`, pattern: defaultFileName };
 }
 /** What the browser needs to show a document the way its template looks: the template file and the current values. Nothing is stored. */
-export async function proposalPreview(db: Db, documentId: string) {
+export async function proposalPreview(db: Db, userId: string, documentId: string, facsimile = false) {
   const { template, values, rows } = await documentContext(db, documentId);
+  // Pictures of the signature and stamp go to the browser only on request and only for an employee allowed to use them.
+  const images = facsimile ? await (await import('./organization.server')).facsimileLinks(db, userId, template.variables) : [];
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
   const signed = await supabaseAdmin.storage.from(documentBucket).createSignedUrl(template.file_path, 60);
   if (signed.error) { console.error('[crm] preview link failed', signed.error.message); throw new Error('Не удалось открыть шаблон. Повторите попытку.'); }
-  return { url: signed.data.signedUrl, templateVersion: template.version, values, rows };
+  return { url: signed.data.signedUrl, templateVersion: template.version, values, rows, images };
 }
 /** Fills the template and stores the result as the next version of the document's (or the agreement's) file. Callers have already read the rows as the user. */
-export async function storeGeneratedFile(input: Filled & { template: TemplateRow; documentId: string; addendumId: string | null; userId: string; fallback: string; pattern: string }) {
+export async function storeGeneratedFile(input: Filled & { template: TemplateRow; documentId: string; addendumId: string | null; userId: string; fallback: string; pattern: string; images?: TemplateImage[] }) {
   const { template, values, rows, documentId, addendumId } = input;
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
   const file = await supabaseAdmin.storage.from(documentBucket).download(template.file_path);
   if (file.error) { console.error('[crm] template download failed', file.error.message); throw new Error('Не удалось прочитать файл шаблона. Повторите попытку.'); }
   let filled: Uint8Array;
-  try { filled = fillDocx(new Uint8Array(await file.data.arrayBuffer()), values, rows); } catch (error) { console.error('[crm] template fill failed', error); throw new Error('Не удалось заполнить шаблон. Проверьте файл шаблона.'); }
+  try { filled = fillDocx(new Uint8Array(await file.data.arrayBuffer()), values, rows, input.images ?? []); } catch (error) { console.error('[crm] template fill failed', error); throw new Error('Не удалось заполнить шаблон. Проверьте файл шаблона.'); }
   const versions = supabaseAdmin.from('document_files').select('version').eq('document_id', documentId);
   const last = await (addendumId ? versions.eq('addendum_id', addendumId) : versions.is('addendum_id', null)).order('version', { ascending: false }).limit(1).maybeSingle();
   if (last.error) fail(last.error, 'file version');
@@ -313,17 +315,18 @@ export async function storeGeneratedFile(input: Filled & { template: TemplateRow
   const base = fillFileName(template.file_name_pattern || input.pattern, values, input.fallback);
   const uploaded = await supabaseAdmin.storage.from(documentBucket).upload(path, filled, { contentType: docxMime });
   if (uploaded.error) { console.error('[crm] file upload failed', uploaded.error.message); throw new Error('Не удалось сохранить документ. Повторите попытку.'); }
-  const saved = await supabaseAdmin.from('document_files').insert({ document_id: documentId, addendum_id: addendumId, version, template_id: template.id, template_name: template.name, template_version: template.version, file_path: path, file_name: `${base}${version > 1 ? ` (версия ${version})` : ''}.docx`, data: { values, rows }, created_by: input.userId }).select('id,version').single();
+  const saved = await supabaseAdmin.from('document_files').insert({ document_id: documentId, addendum_id: addendumId, version, template_id: template.id, template_name: template.name, template_version: template.version, file_path: path, file_name: `${base}${version > 1 ? ` (версия ${version})` : ''}.docx`, data: { values, rows }, facsimile: (input.images ?? []).length > 0, created_by: input.userId }).select('id,version').single();
   if (saved.error) { await supabaseAdmin.storage.from(documentBucket).remove([path]); fail(saved.error, 'file save'); }
   return saved.data;
 }
 /** Builds a new version of a proposal or contract file. The stored file and its data snapshot never change afterwards. */
-export async function generateProposal(db: Db, userId: string, documentId: string) {
+export async function generateProposal(db: Db, userId: string, documentId: string, facsimile = false) {
   const context = await documentContext(db, documentId);
   if (context.doc.demo) throw new Error('Демонстрационные записи доступны только для просмотра');
   if (context.template.status !== 'active') throw new Error('Шаблон не активен. Выберите активный шаблон в карточке документа.');
   if (context.missing.length) throw new Error(missingMessage(context.missing, context.what));
-  return storeGeneratedFile({ template: context.template, values: context.values, rows: context.rows, documentId, addendumId: null, userId, fallback: context.fallback, pattern: context.pattern });
+  const images = facsimile ? await (await import('./organization.server')).facsimileImages(db, userId, context.template.variables) : [];
+  return storeGeneratedFile({ template: context.template, values: context.values, rows: context.rows, documentId, addendumId: null, userId, fallback: context.fallback, pattern: context.pattern, images });
 }
 export async function proposalFileUrl(db: Db, fileId: string) {
   // Read through the caller's session: the row is visible only with access to the document itself.

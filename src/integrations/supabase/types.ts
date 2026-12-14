@@ -648,6 +648,7 @@ export type Database = {
           created_by: string | null
           data: NonNullable<Json>
           document_id: string
+          facsimile: boolean
           file_name: string
           file_path: string
           id: string
@@ -663,6 +664,7 @@ export type Database = {
           created_by?: string | null
           data?: NonNullable<Json>
           document_id: string
+          facsimile?: boolean
           file_name: string
           file_path: string
           id?: string
@@ -677,6 +679,7 @@ export type Database = {
           created_by?: string | null
           data?: NonNullable<Json>
           document_id?: string
+          facsimile?: boolean
           file_name?: string
           file_path?: string
           id?: string
@@ -990,6 +993,10 @@ export type Database = {
           phone: string
           postal_address: string
           short_name: string
+          signature_path: string
+          signature_width_mm: number
+          stamp_path: string
+          stamp_width_mm: number
           updated_at: string
           website: string
         }
@@ -1016,6 +1023,10 @@ export type Database = {
           phone?: string
           postal_address?: string
           short_name?: string
+          signature_path?: string
+          signature_width_mm?: number
+          stamp_path?: string
+          stamp_width_mm?: number
           updated_at?: string
           website?: string
         }
@@ -1041,6 +1052,10 @@ export type Database = {
           phone?: string
           postal_address?: string
           short_name?: string
+          signature_path?: string
+          signature_width_mm?: number
+          stamp_path?: string
+          stamp_width_mm?: number
           updated_at?: string
           website?: string
         }
@@ -1374,17 +1389,20 @@ export type Database = {
       }
       user_roles: {
         Row: {
+          facsimile: boolean
           id: string
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
         ComputedFields: never
         Insert: {
+          facsimile?: boolean
           id?: string
           role?: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
         Update: {
+          facsimile?: boolean
           id?: string
           role?: Database["public"]["Enums"]["app_role"]
           user_id?: string

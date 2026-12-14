@@ -3,7 +3,8 @@ import type { z } from 'zod';
 import type { Database } from '@/integrations/supabase/types';
 import { friendlyError } from './crm-rules';
 import { requireAdmin } from './crm.server';
-import type { OrganizationSource, accountSchema, licenseSchema, organizationSchema } from './organization';
+import { pngSize, type TemplateImage } from './docx-template';
+import { facsimileAllowed, facsimileKindNames, facsimileKinds, facsimileMaxSize, facsimileProblem, type FacsimileKind, type OrganizationSource, type accountSchema, type licenseSchema, type organizationSchema } from './organization';
 
 type Db = SupabaseClient<Database>;
 function fail(error: { message?: string; code?: string }, scope: string): never { console.error(`[crm] ${scope} failed`, error.message); throw new Error(friendlyError(error)); }
@@ -81,4 +82,79 @@ export async function licenseFileAction(db: Db, userId: string, action: 'url' | 
   if (removed.error) fail(removed.error, 'license file delete');
   await supabaseAdmin.storage.from(bucket).remove([file.data.path]);
   return { url: null, name: '' };
+}
+
+/** The signature and stamp are given only to an employee an administrator allowed; the row is read as the caller, so a blocked employee gets nothing. */
+export async function requireFacsimile(db: Db, userId: string) {
+  const row = await db.from('user_roles').select('role,facsimile').eq('user_id', userId).maybeSingle();
+  if (row.error || !facsimileAllowed(row.data)) throw new Error('У вас нет права формировать документы с подписью и печатью. Его выдаёт администратор в разделе «Сотрудники».');
+}
+// Which pictures the template asks for. Service role: call only after requireFacsimile and after the document row was read as the caller.
+async function facsimileFiles(templateVariables: string[]) {
+  const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+  const card = await supabaseAdmin.from('organization').select('signature_path,stamp_path,signature_width_mm,stamp_width_mm').maybeSingle();
+  if (card.error) fail(card.error, 'facsimile read');
+  const problem = facsimileProblem(templateVariables, { signature: !!card.data?.signature_path, stamp: !!card.data?.stamp_path }); if (problem) throw new Error(problem);
+  const files = facsimileKindNames.filter(kind => templateVariables.includes(facsimileKinds[kind].variable)).map(kind => ({ key: facsimileKinds[kind].variable, path: card.data?.[facsimileKinds[kind].path] ?? '', widthMm: card.data?.[facsimileKinds[kind].width] ?? 40, rise: facsimileKinds[kind].rise }));
+  return { supabaseAdmin, files };
+}
+/** The pictures that go into a generated file. */
+export async function facsimileImages(db: Db, userId: string, templateVariables: string[]): Promise<TemplateImage[]> {
+  await requireFacsimile(db, userId);
+  const { supabaseAdmin, files } = await facsimileFiles(templateVariables);
+  return Promise.all(files.map(async file => {
+    const stored = await supabaseAdmin.storage.from(bucket).download(file.path);
+    if (stored.error) { console.error('[crm] facsimile download failed', stored.error.message); throw new Error('Не удалось прочитать изображение подписи или печати. Повторите попытку.'); }
+    return { key: file.key, data: new Uint8Array(await stored.data.arrayBuffer()), widthMm: file.widthMm, rise: file.rise };
+  }));
+}
+/** Short-lived links to the same pictures for the preview in the browser. */
+export async function facsimileLinks(db: Db, userId: string, templateVariables: string[]) {
+  await requireFacsimile(db, userId);
+  const { supabaseAdmin, files } = await facsimileFiles(templateVariables);
+  return Promise.all(files.map(async file => {
+    const signed = await supabaseAdmin.storage.from(bucket).createSignedUrl(file.path, 60);
+    if (signed.error) { console.error('[crm] facsimile link failed', signed.error.message); throw new Error('Не удалось открыть изображение подписи или печати. Повторите попытку.'); }
+    return { key: file.key, url: signed.data.signedUrl, widthMm: file.widthMm, rise: file.rise };
+  }));
+}
+export async function storeFacsimile(db: Db, userId: string, kind: FacsimileKind, file: File) {
+  await requireAdmin(db, userId);
+  if (file.size > facsimileMaxSize) throw new Error('Изображение больше 2 МБ');
+  const data = new Uint8Array(await file.arrayBuffer());
+  if (!pngSize(data)) throw new Error('Загрузите изображение в формате PNG, лучше с прозрачным фоном');
+  const column = facsimileKinds[kind].path;
+  const current = await db.from('organization').select('signature_path,stamp_path').eq('id', true).single();
+  if (current.error) fail(current.error, 'facsimile card read');
+  const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+  const path = `facsimile/${kind}-${crypto.randomUUID()}.png`;
+  const uploaded = await supabaseAdmin.storage.from(bucket).upload(path, data, { contentType: 'image/png' });
+  if (uploaded.error) { console.error('[crm] facsimile upload failed', uploaded.error.message); throw new Error('Не удалось загрузить изображение. Повторите попытку.'); }
+  const saved = await db.from('organization').update(kind === 'signature' ? { signature_path: path } : { stamp_path: path }).eq('id', true).select('id').single();
+  if (saved.error) { await supabaseAdmin.storage.from(bucket).remove([path]); fail(saved.error, 'facsimile save'); }
+  // Issued files keep their own copy of the picture, so the replaced one is not needed any more.
+  const old = current.data[column]; if (old.startsWith('facsimile/')) await supabaseAdmin.storage.from(bucket).remove([old]);
+  return { success: true };
+}
+export type FacsimileAction = { action: 'url' | 'delete'; kind: FacsimileKind } | { action: 'width'; kind: FacsimileKind; width: number };
+export async function facsimileAction(db: Db, userId: string, input: FacsimileAction) {
+  await requireAdmin(db, userId);
+  const kind = input.kind; const column = facsimileKinds[kind].path;
+  if (input.action === 'width') {
+    const saved = await db.from('organization').update(kind === 'signature' ? { signature_width_mm: input.width } : { stamp_width_mm: input.width }).eq('id', true).select('id').single();
+    if (saved.error) fail(saved.error, 'facsimile width'); return { url: null as string | null };
+  }
+  const card = await db.from('organization').select('signature_path,stamp_path').eq('id', true).single();
+  if (card.error) fail(card.error, 'facsimile card read');
+  const path = card.data[column]; if (!path.startsWith('facsimile/')) throw new Error('Изображение не загружено');
+  const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+  if (input.action === 'url') {
+    const signed = await supabaseAdmin.storage.from(bucket).createSignedUrl(path, 300);
+    if (signed.error) { console.error('[crm] facsimile link failed', signed.error.message); throw new Error('Не удалось открыть изображение. Повторите попытку.'); }
+    return { url: signed.data.signedUrl as string | null };
+  }
+  const cleared = await db.from('organization').update(kind === 'signature' ? { signature_path: '' } : { stamp_path: '' }).eq('id', true).select('id').single();
+  if (cleared.error) fail(cleared.error, 'facsimile delete');
+  await supabaseAdmin.storage.from(bucket).remove([path]);
+  return { url: null as string | null };
 }

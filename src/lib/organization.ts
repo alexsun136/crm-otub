@@ -47,3 +47,23 @@ export function organizationValues(source: OrganizationSource | null | undefined
     'uc.license': license?.number ?? '', 'uc.license_date': ruDate(license?.issued_on ?? null), 'uc.license_organ': license?.authority ?? '',
   };
 }
+
+// Signature and stamp pictures ("facsimile") kept in the organisation card and put into a document only on request.
+export const facsimileKinds = {
+  // `rise`: a signature stands mostly above its line, a stamp hangs mostly below the «М.П.» mark.
+  signature: { label: 'Подпись руководителя', variable: 'uc.signature', path: 'signature_path', width: 'signature_width_mm', rise: 0.6 },
+  stamp: { label: 'Печать организации', variable: 'uc.stamp', path: 'stamp_path', width: 'stamp_width_mm', rise: 0.2 },
+} as const;
+export type FacsimileKind = keyof typeof facsimileKinds;
+export const facsimileKindNames = ['signature', 'stamp'] as const;
+export const facsimileWidth = z.coerce.number('Укажите ширину в миллиметрах').int('Ширина — целое число миллиметров').min(10, 'Ширина не меньше 10 мм').max(120, 'Ширина не больше 120 мм');
+export const facsimileMaxSize = 2 * 1024 * 1024;
+/** An administrator may always build a document with the signature and stamp; anyone else only with the mark an administrator set. */
+export const facsimileAllowed = (row: { role: string; facsimile: boolean } | null | undefined): boolean => !!row && (row.role === 'admin' || row.facsimile);
+/** Why a document cannot be built with the signature and stamp; an empty string means it can. */
+export function facsimileProblem(templateVariables: string[], uploaded: Record<FacsimileKind, boolean>): string {
+  const wanted = facsimileKindNames.filter(kind => templateVariables.includes(facsimileKinds[kind].variable));
+  if (!wanted.length) return 'В шаблоне нет мест для подписи и печати. Администратор добавляет в шаблон переменные {{uc.signature}} и {{uc.stamp}}.';
+  const absent = wanted.filter(kind => !uploaded[kind]).map(kind => facsimileKinds[kind].label.toLowerCase());
+  return absent.length ? `В карточке организации не загружено изображение: ${absent.join(', ')}. Его добавляет администратор в «Настройки» → «Организация».` : '';
+}

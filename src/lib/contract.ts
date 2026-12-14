@@ -1,6 +1,6 @@
 // What goes into a contract or a supplementary agreement, which template fits and what blocks generation. Pure: shared by the forms, the server and tests.
 import { z } from 'zod';
-import { isRowVariable, templateVariables, variableLabel } from './docx-template';
+import { isImageVariable, isRowVariable, templateVariables, variableLabel } from './docx-template';
 import { rublesInWords } from './money-words';
 import { organizationValues, type OrganizationSource } from './organization';
 import { amount, lineSum } from './proposal';
@@ -81,6 +81,7 @@ export function missingContractData(source: ContractSource, required: string[], 
     if (!Number.isFinite(line.price) || line.price < 0) add(`цена в позиции № ${index + 1}`);
   });
   for (const key of required) {
+    if (isImageVariable(key)) continue;
     if (isRowVariable(key)) { if (key !== 'poz.name' && key !== 'poz.kolichestvo' && key !== 'poz.cena') filled.rows.forEach((row, index) => { if (!(row[key] ?? '').trim()) add(`${lower(variableLabel(key))} в позиции № ${index + 1}`); }); }
     else if (!(filled.values[key] ?? '').trim()) add(missingNames[key] ?? lower(variableLabel(key)));
   }

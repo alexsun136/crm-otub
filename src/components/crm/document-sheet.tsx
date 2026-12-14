@@ -12,18 +12,19 @@ const pageWidth = 794; // A4 in CSS pixels
 const sheetStyle = '.docx-wrapper{background:transparent!important;padding:0!important}.docx-wrapper>section.docx{box-shadow:0 0 0 1px #d5dae0!important;margin-bottom:14px!important}.docx-wrapper>section.docx:last-child{margin-bottom:0!important}';
 
 /** Shows a document the way its Word template looks, filled with the current data of the card. Nothing is saved. */
-export function DocumentSheet({ documentId, templateId, stamp, fallback }: { documentId: string; templateId: string; stamp: string; fallback: ReactNode }) {
+export function DocumentSheet({ documentId, templateId, stamp, fallback, facsimile = false }: { documentId: string; templateId: string; stamp: string; fallback: ReactNode; facsimile?: boolean }) {
   const previewFn = useServerFn(documentPreview); const host = useRef<HTMLDivElement>(null); const [drawn, setDrawn] = useState(false); const [broken, setBroken] = useState(false);
   const query = useQuery({
-    queryKey: ['document-preview', documentId, templateId, stamp], staleTime: 0, gcTime: 0, retry: false,
+    queryKey: ['document-preview', documentId, templateId, stamp, facsimile], staleTime: 0, gcTime: 0, retry: false,
     queryFn: async () => {
-      const result = await previewFn({ data: { id: documentId } }); const key = `${templateId}:${result.templateVersion}`;
+      const result = await previewFn({ data: { id: documentId, facsimile } }); const key = `${templateId}:${result.templateVersion}`;
       let file = templateFiles.get(key);
       if (!file) {
         const response = await fetch(result.url); if (!response.ok) throw new Error('Не удалось загрузить шаблон. Повторите попытку.');
         file = new Uint8Array(await response.arrayBuffer()); templateFiles.clear(); templateFiles.set(key, file);
       }
-      return fillDocx(file, result.values, result.rows);
+      const images = await Promise.all(result.images.map(async image => { const response = await fetch(image.url); if (!response.ok) throw new Error('Не удалось загрузить изображение подписи или печати. Повторите попытку.'); return { key: image.key, data: new Uint8Array(await response.arrayBuffer()), widthMm: image.widthMm, rise: image.rise }; }));
+      return fillDocx(file, result.values, result.rows, images);
     },
   });
   const file = query.data;

@@ -102,6 +102,14 @@ export const sendPasswordLink = createServerFn({ method: 'POST' }).middleware([r
   if (sent.error) { console.error('[crm] password link failed', sent.error.message); throw new Error(/rate limit/i.test(sent.error.message) ? 'Слишком много писем за час. Повторите попытку позже.' : 'Не удалось отправить письмо. Повторите попытку.'); }
   return { success: true };
 });
+/** Lets an employee build documents with the signature and stamp. Admins always can, so their row is left alone; the role trigger also refuses a change of one's own row. */
+export const setFacsimileAccess = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ user_id: z.uuid(), allowed: z.boolean() }).parse(input)).handler(async ({ data, context }) => {
+  await requireAdmin(context.supabase, context.userId);
+  if (data.user_id === context.userId) throw new Error('Администратор всегда может формировать документы с подписью и печатью');
+  const r = await context.supabase.from('user_roles').update({ facsimile: data.allowed }).eq('user_id', data.user_id).select('id').single();
+  if (r.error) { console.error('[crm] facsimile access failed', r.error.message); throw new Error(friendlyError(r.error)); }
+  return { success: true };
+});
 export const setEmployeeAccess = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ user_id: z.uuid(), active: z.boolean() }).parse(input)).handler(async ({ data, context }) => {
   await requireAdmin(context.supabase, context.userId);
   if (data.user_id === context.userId) throw new Error('Нельзя заблокировать собственный доступ');
@@ -179,6 +187,6 @@ export const saveTemplate = createServerFn({ method: 'POST' }).middleware([requi
   return { ...parsed.data, file: upload };
 }).handler(({ data, context }) => saveTemplateRecord(context.supabase, context.userId, data));
 export const changeTemplate = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ action: z.enum(['url', 'delete']), id: z.uuid() }).parse(input)).handler(({ data, context }) => templateAction(context.supabase, context.userId, data.action, data.id));
-export const generateDocument = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ id: z.uuid() }).parse(input)).handler(({ data, context }) => generateProposal(context.supabase, context.userId, data.id));
-export const documentPreview = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ id: z.uuid() }).parse(input)).handler(({ data, context }) => proposalPreview(context.supabase, data.id));
+export const generateDocument = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ id: z.uuid(), facsimile: z.boolean().default(false) }).parse(input)).handler(({ data, context }) => generateProposal(context.supabase, context.userId, data.id, data.facsimile));
+export const documentPreview = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ id: z.uuid(), facsimile: z.boolean().default(false) }).parse(input)).handler(({ data, context }) => proposalPreview(context.supabase, context.userId, data.id, data.facsimile));
 export const documentFileLink = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ id: z.uuid() }).parse(input)).handler(({ data, context }) => proposalFileUrl(context.supabase, data.id));

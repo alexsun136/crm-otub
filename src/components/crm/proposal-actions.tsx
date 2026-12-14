@@ -16,8 +16,8 @@ export const documentVersions = (data: CrmData, documentId: string) => data.docu
 export function useProposalFiles() {
   const { refresh } = useCrm(); const generateFn = useServerFn(generateDocument); const linkFn = useServerFn(documentFileLink);
   const download = useMutation({ mutationFn: async (fileId: string) => { const result = await linkFn({ data: { id: fileId } }); await saveFile(result.url, result.name); }, onError: error => toast.error(friendlyError(error)) });
-  const generate = useMutation({ mutationFn: (documentId: string) => generateFn({ data: { id: documentId } }), onSuccess: result => { refresh(); toast.success(`Документ сформирован: версия ${result.version}`); download.mutate(result.id); }, onError: error => toast.error(friendlyError(error), { duration: 9000 }) });
+  const generate = useMutation({ mutationFn: (input: { id: string; facsimile?: boolean }) => generateFn({ data: { id: input.id, facsimile: input.facsimile === true } }), onSuccess: (result, input) => { refresh(); toast.success(`Документ сформирован${input.facsimile ? ' с подписью и печатью' : ''}: версия ${result.version}`); download.mutate(result.id); }, onError: error => toast.error(friendlyError(error), { duration: 9000 }) });
   // The table button gives the latest file, and builds the first one when the proposal has none yet.
-  const latest = (data: CrmData, document: Document) => { const file = documentVersions(data, document.id)[0]; if (file) download.mutate(file.id); else generate.mutate(document.id); };
+  const latest = (data: CrmData, document: Document) => { const file = documentVersions(data, document.id)[0]; if (file) download.mutate(file.id); else generate.mutate({ id: document.id }); };
   return { generate, download, latest, pending: generate.isPending || download.isPending };
 }

@@ -42,7 +42,7 @@ export async function saveAddendum(db: Db, userId: string, data: z.output<typeof
   return result.data;
 }
 /** Builds the next version of an agreement's Word file from its own template and the data of its contract. */
-export async function generateAddendum(db: Db, userId: string, id: string) {
+export async function generateAddendum(db: Db, userId: string, id: string, facsimile = false) {
   const addendum = await db.from('contract_addenda').select('*').eq('id', id).single();
   if (addendum.error) throw new Error('Дополнительное соглашение не найдено или у вас нет к нему доступа');
   const doc = await contractRow(db, addendum.data.document_id);
@@ -50,11 +50,12 @@ export async function generateAddendum(db: Db, userId: string, id: string) {
   const template = await db.from('document_templates').select('*').eq('id', addendum.data.template_id).single();
   if (template.error || !template.data.file_path) throw new Error('Шаблон недоступен. Выберите другой шаблон.');
   if (template.data.status !== 'active') throw new Error('Шаблон не активен. Выберите активный шаблон.');
-  const { readOrganizationSource } = await import('./organization.server');
+  const { readOrganizationSource, facsimileImages } = await import('./organization.server');
   const source = await readContractSource(db, doc, await readOrganizationSource());
   const filled = addendumValues(source, { number: addendum.data.number, date: addendum.data.date, changes: addendum.data.changes, total: addendum.data.total === null ? null : Number(addendum.data.total) });
   const missing = missingContractData(source, template.data.required_vars, filled); if (missing.length) throw new Error(missingMessage(missing, 'дополнительное соглашение'));
-  return storeGeneratedFile({ template: template.data, ...filled, documentId: doc.id, addendumId: id, userId, fallback: `Доп. соглашение ${addendum.data.number} к договору ${doc.number}`, pattern: defaultFileNames['Допсоглашение'] });
+  const images = facsimile ? await facsimileImages(db, userId, template.data.variables) : [];
+  return storeGeneratedFile({ template: template.data, ...filled, images, documentId: doc.id, addendumId: id, userId, fallback: `Доп. соглашение ${addendum.data.number} к договору ${doc.number}`, pattern: defaultFileNames['Допсоглашение'] });
 }
 export async function deleteAddendum(db: Db, id: string) {
   const [uploads, generated] = await Promise.all([db.from('contract_files').select('path,document_id').eq('addendum_id', id), db.from('document_files').select('file_path,document_id').eq('addendum_id', id)]);

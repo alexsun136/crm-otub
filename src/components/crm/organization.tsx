@@ -1,14 +1,14 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
-import { Download, Landmark, LoaderCircle, Paperclip, Pencil, Plus, ScrollText, Trash2 } from 'lucide-react';
+import { Download, Landmark, LoaderCircle, Paperclip, Pencil, Plus, ScrollText, Trash2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { formatPhone, friendlyError, fullDate } from '@/lib/crm-rules';
 import { genitiveName, genitivePosition } from '@/lib/declension';
-import { accountSchema, accountStatusNames, licenseSchema, licenseStatuses, organizationSchema, type AccountInput, type LicenseInput, type OrganizationInput } from '@/lib/organization';
-import { changeLicenseFile, changeOrganizationAccount, changeOrganizationLicense, saveOrganization, uploadLicenseFile } from '@/lib/organization.functions';
+import { accountSchema, accountStatusNames, facsimileKindNames, facsimileKinds, facsimileMaxSize, facsimileWidth, licenseSchema, licenseStatuses, organizationSchema, type AccountInput, type FacsimileKind, type LicenseInput, type OrganizationInput } from '@/lib/organization';
+import { changeFacsimile, changeLicenseFile, changeOrganizationAccount, changeOrganizationLicense, saveOrganization, uploadFacsimile, uploadLicenseFile } from '@/lib/organization.functions';
 import type { CrmData, OrganizationAccount, OrganizationLicense } from '@/lib/crm-types';
 import { ListInput } from './client-form';
 import { saveFile } from './proposal-actions';
@@ -29,6 +29,31 @@ export function OrganizationSettings({ data }: { data: CrmData }) {
     <OrganizationForm data={data} />
     <Accounts data={data} />
     <Licenses data={data} />
+    <Facsimile data={data} />
+  </div>;
+}
+
+/** Signature and stamp pictures. They stay in closed storage and reach a document only when an allowed employee asks for it. */
+function Facsimile({ data }: { data: CrmData }) {
+  return <section className="organization-section"><h3>Подпись и печать</h3>
+    <p className="form-notice">Изображения хранятся закрыто и попадают в документ только по выбору сотрудника, которому вы дали это право в разделе «Сотрудники». В шаблоне место подписи отмечается переменной {'{{uc.signature}}'}, место печати — {'{{uc.stamp}}'}. Замена изображения не меняет уже сформированные файлы.</p>
+    <div className="facsimile-grid">{facsimileKindNames.map(kind => <FacsimileCard key={kind} kind={kind} data={data} />)}</div>
+  </section>;
+}
+function FacsimileCard({ kind, data }: { kind: FacsimileKind; data: CrmData }) {
+  const { refresh } = useCrm(); const upload = useServerFn(uploadFacsimile); const change = useServerFn(changeFacsimile); const input = useRef<HTMLInputElement>(null);
+  const about = facsimileKinds[kind]; const path = data.organization?.[about.path] ?? ''; const saved = data.organization?.[about.width] ?? 40; const [width, setWidth] = useState(String(saved)); const kept = useRef(saved); // the last width the server accepted
+  const picture = useQuery({ queryKey: ['facsimile', path], enabled: !!path, staleTime: 240_000, retry: false, queryFn: async () => (await change({ data: { action: 'url', kind } })).url });
+  const fail = (error: Error) => toast.error(friendlyError(error));
+  const send = useMutation({ mutationFn: (file: File) => { const body = new FormData(); body.set('file', file); body.set('kind', kind); return upload({ data: body }); }, onSuccess: () => { refresh(); toast.success('Изображение загружено'); }, onError: fail });
+  const act = useMutation({ mutationFn: (value: { action: 'delete' } | { action: 'width'; width: number }) => change({ data: { ...value, kind } }), onError: error => { setWidth(String(kept.current)); fail(error); }, onSuccess: (_result, value) => { if (value.action === 'width') kept.current = value.width; refresh(); toast.success(value.action === 'delete' ? 'Изображение удалено' : 'Ширина сохранена'); } });
+  const saveWidth = () => { const parsed = facsimileWidth.safeParse(width); if (!parsed.success) { toast.error(issues(parsed.error)); setWidth(String(kept.current)); return; } if (parsed.data !== kept.current) act.mutate({ action: 'width', width: parsed.data }); };
+  const busy = send.isPending || act.isPending;
+  return <div className="facsimile-card"><strong>{about.label}</strong>
+    <div className="facsimile-picture">{path ? picture.data ? <img src={picture.data} alt={about.label} /> : picture.isError ? <span>Не удалось показать изображение</span> : <LoaderCircle className="animate-spin" size={18} /> : <span>Изображение не загружено</span>}</div>
+    <label className="form-field">Ширина в документе, мм<input className="field-input" type="number" min={10} max={120} step={1} value={width} disabled={busy} onChange={event => setWidth(event.target.value)} onBlur={saveWidth} /></label>
+    <div className="row-actions"><Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => input.current?.click()}>{send.isPending ? <LoaderCircle className="animate-spin" /> : <Upload />}{path ? 'Заменить' : 'Загрузить PNG'}</Button>{path && <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { if (window.confirm(`Удалить изображение «${about.label}»?`)) act.mutate({ action: 'delete' }); }}><Trash2 />Удалить</Button>}</div>
+    <input ref={input} type="file" accept="image/png" hidden aria-label={`${about.label}: файл изображения`} onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (!file) return; if (file.size > facsimileMaxSize) { toast.error('Изображение больше 2 МБ'); return; } send.mutate(file); }} />
   </div>;
 }
 

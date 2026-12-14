@@ -2140,6 +2140,10 @@ class DocumentParser {
             // CRM: a zero-size block at the paragraph's left edge, so the offset does not depend on text alignment.
             const width = result.cssStyle["width"];
             result.floating = true;
+            // CRM: a picture anchored to a character stays inside its line of text.
+            result.inline = posX.relative == 'character';
+            if (result.inline)
+                result.cssStyle['vertical-align'] = 'top';
             result.cssStyle['display'] = 'block';
             result.cssStyle['position'] = 'relative';
             result.cssStyle["width"] = "0px";
@@ -3677,7 +3681,7 @@ section.${c}>footer { z-index: 1; }
     }
     renderDrawing(elem) {
         var result = this.toHTML(elem, ns.html, "div");
-        result.style.display = elem.floating ? "block" : "inline-block"; // CRM
+        result.style.display = elem.floating && !elem.inline ? "block" : "inline-block"; // CRM
         result.style.position = "relative";
         result.style.textIndent = "0px";
         return result;

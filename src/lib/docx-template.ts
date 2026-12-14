@@ -2,7 +2,7 @@
 // Pure and dependency-light (fflate only) so the browser can check a template and the server can fill it with the same code.
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 
-export type TemplateVariable = { key: string; label: string; group: string; row?: boolean };
+export type TemplateVariable = { key: string; label: string; group: string; row?: boolean; image?: boolean };
 export const templateVariables: TemplateVariable[] = [
   { key: 'org.name', label: 'Сокращённое наименование контрагента', group: 'Получатель' },
   { key: 'org.inn', label: 'ИНН контрагента', group: 'Получатель' },
@@ -43,6 +43,8 @@ export const templateVariables: TemplateVariable[] = [
   { key: 'uc.license', label: 'Номер лицензии', group: 'Наша организация' },
   { key: 'uc.license_date', label: 'Дата выдачи лицензии', group: 'Наша организация' },
   { key: 'uc.license_organ', label: 'Лицензирующий орган', group: 'Наша организация' },
+  { key: 'uc.signature', label: 'Подпись руководителя — изображение; появляется только при формировании с подписью и печатью', group: 'Подпись и печать', image: true },
+  { key: 'uc.stamp', label: 'Печать организации — изображение; появляется только при формировании с подписью и печатью', group: 'Подпись и печать', image: true },
   { key: 'contract.number', label: 'Номер договора', group: 'Договор' },
   { key: 'contract.date', label: 'Дата договора', group: 'Договор' },
   { key: 'contract.total', label: 'Общая стоимость договора', group: 'Договор' },
@@ -94,6 +96,9 @@ export const templateVariables: TemplateVariable[] = [
 const known = new Set(templateVariables.map(v => v.key));
 export const variableLabel = (key: string) => templateVariables.find(v => v.key === key)?.label ?? key;
 export const isRowVariable = (key: string) => key.startsWith('poz.');
+/** Variables replaced by a picture (signature, stamp) instead of text. */
+export const imageVariables = templateVariables.filter(v => v.image).map(v => v.key);
+export const isImageVariable = (key: string) => imageVariables.includes(key);
 
 const variablePattern = /\{\{([^{}]*)\}\}/g;
 // Word may put spaces inside the braces or after a dot; «{{ manager. dolzhnost }}» means manager.dolzhnost.
@@ -120,17 +125,22 @@ export function findVariables(xml: string): string[] {
   for (const p of paragraphs(xml)) for (const m of p.nodes.map(n => n.text).join('').matchAll(variablePattern)) found.add(normalizeKey(m[1] ?? ''));
   return [...found];
 }
-type Fill = { values: Record<string, string>; only?: (key: string) => boolean; hideEmpty?: boolean };
-function fillText(xml: string, { values, only, hideEmpty }: Fill): string {
+// `raw` holds ready Word XML (a picture) put in place of a variable instead of text.
+type Fill = { values: Record<string, string>; only?: (key: string) => boolean; hideEmpty?: boolean; raw?: Record<string, string> };
+function fillText(xml: string, { values, only, hideEmpty, raw = {} }: Fill): string {
   const edits: { start: number; end: number; text: string }[] = [];
   for (const p of paragraphs(xml)) {
     const texts = p.nodes.map(n => n.text); const offsets: number[] = []; let total = 0;
     for (const t of texts) { offsets.push(total); total += t.length; }
-    const full = texts.join(''); const spans = [...full.matchAll(variablePattern)].filter(m => { const key = normalizeKey(m[1] ?? ''); return key in values && (!only || only(key)); });
+    const full = texts.join(''); const spans = [...full.matchAll(variablePattern)].filter(m => { const key = normalizeKey(m[1] ?? ''); return (key in values || key in raw) && (!only || only(key)); });
     if (!spans.length) continue;
+    let picture = false;
     for (const m of spans.reverse()) {
       const a = m.index; const b = a + m[0].length; let first = true;
-      const value = escapeXml(values[normalizeKey(m[1] ?? '')] ?? '').replace(/\r?\n/g, '</w:t><w:br/><w:t xml:space="preserve">');
+      const key = normalizeKey(m[1] ?? ''); const drawing = raw[key];
+      // The place of a picture keeps its paragraph, so the page looks the same with and without the signature and stamp.
+      if (isImageVariable(key)) picture = true;
+      const value = drawing ? `</w:t>${drawing}<w:t xml:space="preserve">` : escapeXml(values[key] ?? '').replace(/\r?\n/g, '</w:t><w:br/><w:t xml:space="preserve">');
       p.nodes.forEach((node, i) => {
         const from = offsets[i] ?? 0; const lo = Math.max(a, from); const hi = Math.min(b, from + node.text.length); if (lo >= hi) return;
         const current = texts[i] ?? ''; texts[i] = current.slice(0, lo - from) + (first ? value : '') + current.slice(hi - from); first = false;
@@ -138,7 +148,7 @@ function fillText(xml: string, { values, only, hideEmpty }: Fill): string {
     }
     const left = texts.join('').replace(/<[^>]*>/g, '').trim();
     // A paragraph that held only optional variables disappears when they are empty, unless it is the single paragraph of a table cell.
-    if (hideEmpty && !left && p.start >= 0 && p.end > 0 && !(/(<w:tc>|<\/w:tcPr>|<w:tcPr\/>)$/.test(xml.slice(0, p.start)) && xml.startsWith('</w:tc>', p.end)) && !xml.slice(p.start, p.end).includes('<w:sectPr') && !/<w:drawing|<w:pict|<w:object/.test(xml.slice(p.start, p.end))) { edits.push({ start: p.start, end: p.end, text: '' }); continue; }
+    if (hideEmpty && !left && !picture && p.start >= 0 && p.end > 0 && !(/(<w:tc>|<\/w:tcPr>|<w:tcPr\/>)$/.test(xml.slice(0, p.start)) && xml.startsWith('</w:tc>', p.end)) && !xml.slice(p.start, p.end).includes('<w:sectPr') && !/<w:drawing|<w:pict|<w:object/.test(xml.slice(p.start, p.end))) { edits.push({ start: p.start, end: p.end, text: '' }); continue; }
     p.nodes.forEach((node, i) => { if (texts[i] !== node.text) edits.push({ start: node.start, end: node.end, text: `<w:t xml:space="preserve">${texts[i] ?? ''}</w:t>` }); });
   }
   // Outer edits (a removed paragraph) swallow inner ones; apply from the end so earlier offsets stay valid.
@@ -156,13 +166,13 @@ function tableRows(xml: string): { start: number; end: number }[] {
   }
   return rows;
 }
-export function fillXml(xml: string, values: Record<string, string>, rows: Record<string, string>[]): string {
+export function fillXml(xml: string, values: Record<string, string>, rows: Record<string, string>[], raw: Record<string, string> = {}): string {
   let out = xml;
   for (const row of tableRows(xml).reverse()) {
     const source = xml.slice(row.start, row.end); if (!findVariables(source).some(isRowVariable)) continue;
     out = out.slice(0, row.start) + rows.map(r => fillText(source, { values: r, only: isRowVariable })).join('') + out.slice(row.end);
   }
-  return fillText(out, { values, hideEmpty: true });
+  return fillText(out, { values, hideEmpty: true, raw });
 }
 const isBodyPart = (name: string) => /^word\/(document|header\d*|footer\d*)\.xml$/.test(name);
 export type TemplateCheck = { ok: boolean; variables: string[]; unknown: string[]; error: string };
@@ -177,9 +187,43 @@ export function inspectTemplate(file: Uint8Array): TemplateCheck {
   const error = unknown.length ? unknown.map(v => `Переменная {{${v}}} не найдена`).join('; ') : !variables.length ? 'В документе нет ни одной переменной' : variables.some(isRowVariable) && !rowsInTable ? 'Переменные позиции ({{poz…}}) должны стоять в строке таблицы' : '';
   return { ok: !error, variables, unknown, error };
 }
-export function fillDocx(file: Uint8Array, values: Record<string, string>, rows: Record<string, string>[]): Uint8Array {
-  const parts = unzipSync(file);
-  for (const name of Object.keys(parts)) { const part = parts[name]; if (part && isBodyPart(name)) parts[name] = strToU8(fillXml(strFromU8(part), values, rows)); }
+/** `rise` is the share of the picture's height that stands above the top of its line: 0.5 centres it on the line. */
+export type TemplateImage = { key: string; data: Uint8Array; widthMm: number; rise?: number };
+/** Width and height of a PNG picture in pixels, or null when the bytes are not a PNG. */
+export function pngSize(data: Uint8Array): { width: number; height: number } | null {
+  const head = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  if (data.length < 24 || head.some((byte, index) => data[index] !== byte)) return null;
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength); const width = view.getUint32(16); const height = view.getUint32(20);
+  return width > 0 && height > 0 ? { width, height } : null;
+}
+const emuPerMm = 36000; const docPrMark = 'CRM_PICTURE_ID';
+// A picture floating in front of the text: it starts where the variable stood, so the text around it does not move.
+function pictureXml(relId: string, name: string, widthMm: number, size: { width: number; height: number }, rise = 0.5): string {
+  const cx = Math.round(widthMm * emuPerMm); const cy = Math.round(cx * size.height / size.width);
+  return `<w:drawing><wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="251900000" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="character"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="line"><wp:posOffset>${-Math.round(cy * rise)}</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${docPrMark}" name="${name}"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="0" name="${name}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="${relId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing>`;
+}
+const imageRelation = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image';
+/** Fills the template. `images` are put in place of picture variables; without them those variables leave nothing behind. */
+export function fillDocx(file: Uint8Array, values: Record<string, string>, rows: Record<string, string>[], images: TemplateImage[] = []): Uint8Array {
+  const parts = unzipSync(file); let pictureId = 970000; let stored = false;
+  const blank = Object.fromEntries(imageVariables.map(key => [key, '']));
+  for (const name of Object.keys(parts)) {
+    const part = parts[name]; if (!part || !isBodyPart(name)) continue;
+    const xml = strFromU8(part); const present = findVariables(xml); const raw: Record<string, string> = {}; const relations: string[] = [];
+    images.forEach((image, index) => {
+      const size = pngSize(image.data); if (!size || !present.includes(image.key)) return;
+      const media = `crm-picture-${index + 1}.png`; parts[`word/media/${media}`] = new Uint8Array(image.data); stored = true;
+      relations.push(`<Relationship Id="rIdCrmPicture${index + 1}" Type="${imageRelation}" Target="media/${media}"/>`);
+      raw[image.key] = pictureXml(`rIdCrmPicture${index + 1}`, media, image.widthMm, size, image.rise);
+    });
+    if (relations.length) {
+      const relsName = name.replace(/^word\//, 'word/_rels/') + '.rels'; const rels = parts[relsName];
+      parts[relsName] = strToU8(rels ? strFromU8(rels).replace('</Relationships>', `${relations.join('')}</Relationships>`) : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${relations.join('')}</Relationships>`);
+    }
+    parts[name] = strToU8(fillXml(xml, { ...blank, ...values }, rows, raw).replaceAll(docPrMark, () => String(pictureId++)));
+  }
+  const types = parts['[Content_Types].xml'];
+  if (stored && types && !/Extension="png"/i.test(strFromU8(types))) parts['[Content_Types].xml'] = strToU8(strFromU8(types).replace(/<Types[^>]*>/, open => `${open}<Default Extension="png" ContentType="image/png"/>`));
   return zipSync(parts, { level: 6 });
 }
 // File-name pattern: the same variables, then characters a file system rejects are dropped.

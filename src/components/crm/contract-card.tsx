@@ -8,6 +8,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { addendumSchema, contractFileKinds, invoiceSchema, missingContractData, templateFits, type ContractFileKind } from '@/lib/contract';
 import { changeContract, saveContractAddendum, saveContractInvoice, uploadContractFile, type ContractAction } from '@/lib/contract.functions';
 import { directoryValues, friendlyError, fullDate, money, todayDate } from '@/lib/crm-rules';
+import { imageVariables } from '@/lib/docx-template';
+import { facsimileAllowed } from '@/lib/organization';
 import { missingMessage } from '@/lib/proposal';
 import type { ContractAddendum, ContractFile, CrmData, Document } from '@/lib/crm-types';
 import { DocumentSheet } from './document-sheet';
@@ -18,6 +20,12 @@ import { useCrm, useStateChange } from './store';
 type UploadInput = { documentId: string; addendumId?: string | null; invoiceId?: string | null; kind: ContractFileKind; file: File };
 const stamp = (value: string) => new Date(value).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' });
 const isFileKind = (value: string): value is ContractFileKind => value in contractFileKinds;
+const facsimileNote = ' · с подписью и печатью';
+/** The choice is made for each file: nothing is stamped unless the employee asks for it here. */
+function FacsimileChoice({ value, onChange, ready }: { value: boolean; onChange: (value: boolean) => void; ready: boolean }) {
+  return <div className="facsimile-choice"><label className="form-field">Подпись и печать учебного центра<select className="field-input" aria-label="Подпись и печать учебного центра" value={value ? 'yes' : 'no'} onChange={event => onChange(event.target.value === 'yes')}><option value="no">Без подписи и печати</option><option value="yes">С подписью и печатью</option></select></label>
+    <p className="form-notice">{!ready ? 'В выбранном шаблоне нет мест для подписи и печати: администратор добавляет в шаблон {{uc.signature}} и {{uc.stamp}}.' : value ? 'Изображения попадут в просмотр и в новый файл. Это не подписание: статус договора не меняется.' : 'По умолчанию документ формируется без подписи и печати.'}</p></div>;
+}
 const notConnected = () => toast.info('Отправка из CRM пока не подключена. Скачайте файл и отправьте его клиенту вручную.');
 
 /** Actions shared by every part of the card: small server actions, uploads and the generated Word files. */
@@ -28,7 +36,7 @@ function useContractTools() {
     mutationFn: async (input: ContractAction) => { const result = await call({ data: input }); if (result.url) await saveFile(result.url, result.name); return result; },
     onSuccess: (result, input) => {
       if (input.action === 'file_url') return; refresh();
-      if (input.action === 'addendum_generate') { toast.success(`Соглашение сформировано: версия ${result.version}`); if (result.fileId) files.download.mutate(result.fileId); } else toast.success('Удалено');
+      if (input.action === 'addendum_generate') { toast.success(`Соглашение сформировано${input.facsimile ? ' с подписью и печатью' : ''}: версия ${result.version}`); if (result.fileId) files.download.mutate(result.fileId); } else toast.success('Удалено');
     },
     onError: fail,
   });
@@ -90,11 +98,13 @@ function AddendumForm({ data, contract, addendum, onClose }: { data: CrmData; co
     <label className="form-field">Шаблон соглашения<select className="field-input" value={templateId} onChange={event => setTemplateId(event.target.value)}><option value="">Без шаблона</option>{templates.map(template => <option key={template.id} value={template.id}>{template.name}{template.status !== 'active' ? ' (не активен)' : ''}</option>)}</select>{templates.length === 0 && <span className="form-notice">Шаблонов дополнительного соглашения пока нет: администратор добавляет их в «Настройки» → «Шаблоны».</span>}</label>
   </div><div className="form-footer"><Button type="button" variant="outline" size="sm" onClick={onClose}>Отмена</Button><Button type="submit" size="sm" disabled={mutation.isPending}>{mutation.isPending && <LoaderCircle className="animate-spin" />}{addendum ? 'Сохранить соглашение' : 'Создать соглашение'}</Button></div></form>;
 }
-function Addenda({ data, contract, tools }: { data: CrmData; contract: Document; tools: Tools }) {
+function Addenda({ data, contract, tools, allowed }: { data: CrmData; contract: Document; tools: Tools; allowed: boolean }) {
+  const [facsimile, setFacsimile] = useState(false);
   const [form, setForm] = useState<{ addendum: ContractAddendum | null } | null>(null);
   const addenda = data.addenda.filter(addendum => addendum.document_id === contract.id).sort((a, b) => a.number - b.number);
   return <div>
     <div className="contract-block-head"><p className="form-notice">Соглашение остаётся связанным с договором и не меняет его условия само: договор показывает то, что было согласовано изначально.</p>{!form && <Button type="button" onClick={() => setForm({ addendum: null })}><Plus />Создать дополнительное соглашение</Button>}</div>
+    {allowed && addenda.length > 0 && <FacsimileChoice value={facsimile} onChange={setFacsimile} ready />}
     {form && !form.addendum && <AddendumForm data={data} contract={contract} addendum={null} onClose={() => setForm(null)} />}
     {!addenda.length && !form && <div className="empty-state"><FileText size={27} /><strong>Дополнительных соглашений нет</strong><p>Создайте соглашение, чтобы оформить изменение условий договора.</p></div>}
     {addenda.map(addendum => { const versions = data.documentFiles.filter(file => file.addendum_id === addendum.id).sort((a, b) => b.version - a.version); const template = data.templates.find(item => item.id === addendum.template_id);
@@ -103,8 +113,8 @@ function Addenda({ data, contract, tools }: { data: CrmData; contract: Document;
         {form?.addendum?.id === addendum.id ? <AddendumForm data={data} contract={contract} addendum={addendum} onClose={() => setForm(null)} /> : <>
           <p className="license-comment">{addendum.changes || 'Описание изменений не заполнено.'}</p>
           <p className="form-notice">{addendum.total === null ? 'Стоимость не меняется' : `Новая или дополнительная стоимость: ${money(Number(addendum.total))}`} · {template ? `шаблон «${template.name}», версия ${template.version}` : 'шаблон не выбран'}</p>
-          <div className="contract-actions"><Button size="sm" disabled={!template || tools.busy} onClick={() => tools.act.mutate({ action: 'addendum_generate', id: addendum.id })}><FileText />{versions.length ? 'Сформировать новую версию' : 'Сформировать соглашение'}</Button><UploadButton label="Скан соглашения" disabled={tools.busy} onPick={file => tools.send.mutate({ documentId: contract.id, addendumId: addendum.id, kind: 'scan', file })} /></div>
-          <div className="version-list">{versions.map(file => <div className="version-row" key={file.id}><div><strong>Версия {file.version}</strong> · {stamp(file.created_at)}<small>{file.file_name} · шаблон «{file.template_name}», версия {file.template_version}</small></div><Button variant="outline" size="sm" disabled={tools.busy} onClick={() => tools.files.download.mutate(file.id)}><Download />DOCX</Button></div>)}</div>
+          <div className="contract-actions"><Button size="sm" disabled={!template || tools.busy} onClick={() => tools.act.mutate({ action: 'addendum_generate', id: addendum.id, facsimile })}><FileText />{versions.length ? 'Сформировать новую версию' : 'Сформировать соглашение'}{facsimile ? ' с подписью и печатью' : ''}</Button><UploadButton label="Скан соглашения" disabled={tools.busy} onPick={file => tools.send.mutate({ documentId: contract.id, addendumId: addendum.id, kind: 'scan', file })} /></div>
+          <div className="version-list">{versions.map(file => <div className="version-row" key={file.id}><div><strong>Версия {file.version}</strong> · {stamp(file.created_at)}<small>{file.file_name} · шаблон «{file.template_name}», версия {file.template_version}{file.facsimile ? facsimileNote : ''}</small></div><Button variant="outline" size="sm" disabled={tools.busy} onClick={() => tools.files.download.mutate(file.id)}><Download />DOCX</Button></div>)}</div>
           <FileRows files={data.contractFiles.filter(file => file.addendum_id === addendum.id && !file.invoice_id)} tools={tools} />
           <Invoices data={data} documentId={contract.id} addendumId={addendum.id} tools={tools} />
         </>}
@@ -115,12 +125,12 @@ function Addenda({ data, contract, tools }: { data: CrmData; contract: Document;
 const tabs = [['contract', 'Договор'], ['files', 'Файлы и сканы'], ['invoices', 'Счета'], ['addenda', 'Доп. соглашения']] as const;
 /** The contract card: its data and Word file, uploaded scans, invoices and supplementary agreements. */
 export function ContractCard({ id, onClose, open }: { id: string; onClose: () => void; open: (state: FormState) => void }) {
-  const { data } = useCrm(); const tools = useContractTools(); const change = useStateChange(); const [tab, setTab] = useState<(typeof tabs)[number][0]>('contract'); const [kind, setKind] = useState<ContractFileKind>('scan');
+  const { data } = useCrm(); const tools = useContractTools(); const change = useStateChange(); const [tab, setTab] = useState<(typeof tabs)[number][0]>('contract'); const [kind, setKind] = useState<ContractFileKind>('scan'); const [facsimile, setFacsimile] = useState(false);
   const contract = data?.documents.find(document => document.id === id);
   if (!data || !contract) return null;
   const client = data.clients.find(item => item.id === contract.client_id); const employee = data.employees.find(item => item.id === contract.employee_id); const person = data.contacts.find(item => item.id === contract.contact_id);
   const link = data.clientContacts.find(item => item.client_id === contract.client_id && item.contact_id === contract.contact_id); const deal = data.deals.find(item => item.id === contract.deal_id); const proposal = data.documents.find(item => item.id === contract.proposal_id);
-  const template = data.templates.find(item => item.id === contract.template_id); const versions = documentVersions(data, contract.id); const lines = parseLines(contract.items); const statuses = directoryValues(data.directories, 'contract_status');
+  const template = data.templates.find(item => item.id === contract.template_id); const allowed = facsimileAllowed(data.roles.find(role => role.user_id === data.userId)); const places = !!template && template.variables.some(key => imageVariables.includes(key)); const stamped = allowed && places && facsimile; const versions = documentVersions(data, contract.id); const lines = parseLines(contract.items); const statuses = directoryValues(data.directories, 'contract_status');
   // Our own organisation card is closed to managers, so its variables are checked by the server when the file is built.
   const missing = template ? missingContractData({ number: contract.number, date: contract.date, vat: contract.vat_text, paymentTerms: contract.payment_terms, comment: contract.comment, lines, client: client ?? null, contact: person ? { name: person.name, phone: person.phone, email: person.email, position: link?.position ?? '' } : null, manager: employee ?? null, proposal: proposal ? { number: proposal.number, date: proposal.date } : null }, template.required_vars.filter(key => !key.startsWith('uc.'))) : [];
   const count = { contract: 0, files: data.contractFiles.filter(file => file.document_id === id && !file.addendum_id && !file.invoice_id).length, invoices: data.invoices.filter(invoice => invoice.document_id === id && !invoice.addendum_id).length, addenda: data.addenda.filter(addendum => addendum.document_id === id).length };
@@ -140,11 +150,12 @@ export function ContractCard({ id, onClose, open }: { id: string; onClose: () =>
         <div><dt>Порядок оплаты</dt><dd>{contract.payment_terms || '—'}</dd></div>
         <div><dt>Статус</dt><dd><select className="field-input" aria-label="Статус договора" value={contract.status} disabled={change.isPending} onChange={event => { const state = statuses.find(status => status === event.target.value); if (state) change.mutate({ entity: 'document', id: contract.id, state }); }}>{!statuses.includes(contract.status) && <option>{contract.status}</option>}{statuses.map(status => <option key={status}>{status}</option>)}</select></dd></div>
       </dl>
-      {template ? <DocumentSheet key={`${contract.id}:${contract.updated_at}`} documentId={contract.id} templateId={template.id} stamp={contract.updated_at} fallback={plain} /> : <>{plain}<p className="form-notice">Чтобы видеть договор в оформлении шаблона и сформировать файл Word, выберите шаблон в карточке договора (кнопка «Изменить»).</p></>}
+      {allowed && template && <FacsimileChoice value={stamped} onChange={setFacsimile} ready={places} />}
+      {template ? <DocumentSheet key={`${contract.id}:${contract.updated_at}:${stamped}`} documentId={contract.id} templateId={template.id} stamp={contract.updated_at} fallback={plain} facsimile={stamped} /> : <>{plain}<p className="form-notice">Чтобы видеть договор в оформлении шаблона и сформировать файл Word, выберите шаблон в карточке договора (кнопка «Изменить»).</p></>}
       <section className="mt-5"><h3 className="text-sm font-bold">Сформированные файлы</h3>{template && <p className="form-notice">Каждое формирование сохраняет новую версию файла; прежние версии не меняются. Если вы поправили скачанный Word вручную, загрузите его на вкладке «Файлы и сканы».</p>}
         {missing.length > 0 && <div className="missing-list" role="alert">{missingMessage(missing, 'договор')}</div>}
-        <div className="version-list">{versions.map(file => <div className="version-row" key={file.id}><div><strong>Версия {file.version}</strong> · {stamp(file.created_at)}<small>{file.file_name} · шаблон «{file.template_name}», версия {file.template_version}{data.employees.find(item => item.user_id === file.created_by) ? ` · ${data.employees.find(item => item.user_id === file.created_by)?.name}` : ''}</small></div><Button variant="outline" size="sm" disabled={tools.busy} onClick={() => tools.files.download.mutate(file.id)}><Download />DOCX</Button></div>)}</div></section>
-      <div className="form-footer"><Button variant="outline" onClick={() => { onClose(); open({ kind: 'document', id: contract.id }); }}><Pencil />Изменить</Button><Button variant="outline" onClick={notConnected}><Send />Отправить на почту</Button><Button disabled={!template || missing.length > 0 || tools.busy} onClick={() => tools.files.generate.mutate(contract.id)}>{tools.files.generate.isPending ? <LoaderCircle className="animate-spin" /> : <FileText />}{versions.length ? 'Сформировать новую версию' : 'Сформировать договор'}</Button></div>
+        <div className="version-list">{versions.map(file => <div className="version-row" key={file.id}><div><strong>Версия {file.version}</strong> · {stamp(file.created_at)}<small>{file.file_name} · шаблон «{file.template_name}», версия {file.template_version}{data.employees.find(item => item.user_id === file.created_by) ? ` · ${data.employees.find(item => item.user_id === file.created_by)?.name}` : ''}{file.facsimile ? facsimileNote : ''}</small></div><Button variant="outline" size="sm" disabled={tools.busy} onClick={() => tools.files.download.mutate(file.id)}><Download />DOCX</Button></div>)}</div></section>
+      <div className="form-footer"><Button variant="outline" onClick={() => { onClose(); open({ kind: 'document', id: contract.id }); }}><Pencil />Изменить</Button><Button variant="outline" onClick={notConnected}><Send />Отправить на почту</Button><Button disabled={!template || missing.length > 0 || tools.busy} onClick={() => tools.files.generate.mutate({ id: contract.id, facsimile: stamped })}>{tools.files.generate.isPending ? <LoaderCircle className="animate-spin" /> : <FileText />}{versions.length ? 'Сформировать новую версию' : 'Сформировать договор'}{stamped ? ' с подписью и печатью' : ''}</Button></div>
     </>}
     {tab === 'files' && <div>
       <p className="form-notice">Скан подписанного договора не заменяет сформированный Word: в карточке хранятся оба файла. До 20 МБ на файл.</p>
@@ -153,6 +164,6 @@ export function ContractCard({ id, onClose, open }: { id: string; onClose: () =>
       {count.files === 0 && <div className="empty-state"><FileText size={27} /><strong>Файлов пока нет</strong><p>Загрузите скан подписанного договора или другой документ.</p></div>}
     </div>}
     {tab === 'invoices' && <Invoices data={data} documentId={contract.id} addendumId={null} tools={tools} />}
-    {tab === 'addenda' && <Addenda data={data} contract={contract} tools={tools} />}
+    {tab === 'addenda' && <Addenda data={data} contract={contract} tools={tools} allowed={allowed} />}
   </DialogContent></Dialog>;
 }

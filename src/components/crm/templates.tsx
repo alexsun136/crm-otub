@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { clientTypes, friendlyError, type ClientType } from '@/lib/crm-rules';
 import { defaultFileNames } from '@/lib/contract';
 import { changeTemplate, saveTemplate, templateSchema } from '@/lib/crm.functions';
-import { inspectTemplate, templateVariables, variableLabel, type TemplateCheck } from '@/lib/docx-template';
+import { inspectTemplate, isImageVariable, templateVariables, variableLabel, type TemplateCheck } from '@/lib/docx-template';
 import type { CrmData, DocumentTemplate } from '@/lib/crm-types';
 import { useCrm } from './store';
 import { saveFile } from './proposal-actions';
@@ -68,7 +68,7 @@ function TemplateForm({ template, onClose }: { template: DocumentTemplate | null
     event.preventDefault(); setError('');
     if (check && !check.ok) { setError('Исправьте файл шаблона и загрузите его заново'); setTab('settings'); return; }
     if (status === 'active' && !file && !template?.file_path) { setError('Загрузите файл шаблона, прежде чем делать его активным'); setTab('settings'); return; }
-    const parsed = templateSchema.safeParse({ ...(template ? { id: template.id } : {}), name, description, category, domains, client_types: types, status, required_vars: required.filter(v => variables.includes(v)), file_name_pattern: pattern });
+    const parsed = templateSchema.safeParse({ ...(template ? { id: template.id } : {}), name, description, category, domains, client_types: types, status, required_vars: required.filter(v => variables.includes(v) && !isImageVariable(v)), file_name_pattern: pattern });
     if (!parsed.success) { setError(parsed.error.issues.map(issue => issue.message).join('; ')); setTab('settings'); return; }
     const body = new FormData(); body.set('fields', JSON.stringify(parsed.data)); if (file) body.set('file', file); mutation.mutate(body);
   };
@@ -92,7 +92,7 @@ function TemplateForm({ template, onClose }: { template: DocumentTemplate | null
           {check && !check.ok && <div className="form-error mt-2" role="alert">{check.error}</div>}
           {check?.ok && <p className="form-notice">Файл проверен: найдено переменных — {check.variables.length}, все распознаны.</p>}
         </div>
-        {variables.length > 0 && <fieldset className="form-field full template-checks columns"><legend>Обязательные переменные — без них документ не формируется</legend>{variables.map(key => <label key={key}><input type="checkbox" checked={required.includes(key)} onChange={() => setRequired(toggle(required, key))} /><span>{variableLabel(key)} <code>{`{{${key}}}`}</code></span></label>)}</fieldset>}
+        {variables.length > 0 && <fieldset className="form-field full template-checks columns"><legend>Обязательные переменные — без них документ не формируется</legend>{variables.filter(key => !isImageVariable(key)).map(key => <label key={key}><input type="checkbox" checked={required.includes(key)} onChange={() => setRequired(toggle(required, key))} /><span>{variableLabel(key)} <code>{`{{${key}}}`}</code></span></label>)}</fieldset>}
       </div>}
       {tab === 'variables' && <div><p className="form-notice mb-3">Скопируйте переменную и вставьте её в документ Word в нужное место, сохраните документ в формате .docx и загрузите его на вкладке «Настройка шаблона». Переменные строки таблицы ставятся в одну строку таблицы — она повторится для каждой программы.</p>
         <div className="variable-list">{groups.map(group => <div className="variable-group" key={group}><h3>{group}</h3>{templateVariables.filter(v => v.group === group).map(v => <div className="variable-row" key={v.key}><code>{`{{${v.key}}}`}</code><Button type="button" variant="ghost" size="icon" title={`Скопировать {{${v.key}}}`} onClick={() => void copy(v.key)}><Copy size={14} /></Button><span>{v.label}</span></div>)}</div>)}</div></div>}
