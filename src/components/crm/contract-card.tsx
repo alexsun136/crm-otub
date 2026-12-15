@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
-import { CircleAlert, CircleCheck, Download, FileText, LoaderCircle, PanelRightClose, PanelRightOpen, Pencil, Plus, Send, Trash2, Upload, ZoomIn, ZoomOut } from 'lucide-react';
+import { CircleAlert, CircleCheck, Download, FileText, LoaderCircle, Pencil, Plus, Send, Trash2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -12,7 +12,7 @@ import { imageVariables } from '@/lib/docx-template';
 import { facsimileAllowed } from '@/lib/organization';
 import { missingMessage } from '@/lib/proposal';
 import type { ContractAddendum, ContractFile, CrmData, Document } from '@/lib/crm-types';
-import { DocumentSheet, zoomRange, type SheetZoom } from './document-sheet';
+import { DocumentSheet, SheetToolbar, type SheetZoom } from './document-sheet';
 import { parseLines, type FormState } from './forms';
 import { documentVersions, saveFile, useProposalFiles } from './proposal-actions';
 import { useCrm, useStateChange } from './store';
@@ -136,8 +136,6 @@ export function ContractCard({ id, onClose, open }: { id: string; onClose: () =>
   const count = { contract: 0, files: data.contractFiles.filter(file => file.document_id === id && !file.addendum_id && !file.invoice_id).length, invoices: data.invoices.filter(invoice => invoice.document_id === id && !invoice.addendum_id).length, addenda: data.addenda.filter(addendum => addendum.document_id === id).length };
   const plain = <div className="table-wrap"><table className="crm-table"><thead><tr><th>Услуга</th><th>Кол-во</th><th>Ед. изм.</th><th>Цена</th><th>Сумма</th></tr></thead><tbody>{lines.map((line, index) => <tr key={index}><td>{line.name}</td><td>{line.quantity}</td><td>{line.unit}</td><td>{money(line.price)}</td><td>{money(line.quantity * line.price)}</td></tr>)}</tbody></table></div>;
   const latest = versions[0]; const locked = !!latest?.facsimile && !allowed; const author = (userId: string | null) => data.employees.find(item => item.user_id === userId)?.name;
-  // Steps land on the next round ten percent from what is on the screen now (87% → 90% or 80%).
-  const step = (direction: 1 | -1) => setZoom(Math.max(zoomRange.min, Math.min(zoomRange.max, (direction > 0 ? Math.floor(scale * 10 + 0.001) + 1 : Math.ceil(scale * 10 - 0.001) - 1) / 10)));
   return <Dialog open onOpenChange={state => { if (!state) onClose(); }}><DialogContent className="form-dialog contract-dialog">
     <header className="contract-head">
       <div className="contract-title"><DialogTitle className="flex gap-2 items-center"><FileText />Договор № {contract.number} от {fullDate(contract.date)}</DialogTitle><DialogDescription>{client?.short_name || client?.name}</DialogDescription></div>
@@ -152,17 +150,7 @@ export function ContractCard({ id, onClose, open }: { id: string; onClose: () =>
     <div className="tabs-bar scroll" role="tablist" aria-label="Разделы договора">{tabs.map(([key, label]) => <Button key={key} type="button" role="tab" aria-selected={tab === key} variant="ghost" className={tab === key ? 'selected' : ''} onClick={() => setTab(key)}>{label}{count[key] > 0 && <b>{count[key]}</b>}</Button>)}</div>
     {tab === 'contract' && <div className={panel ? 'contract-work' : 'contract-work wide'}>
       <section className="contract-viewer" aria-label="Просмотр договора">
-        <div className="viewer-bar" role="toolbar" aria-label="Масштаб документа">
-          {template && <>
-            <Button variant="ghost" size="icon" aria-label="Уменьшить" title="Уменьшить" disabled={scale <= zoomRange.min + 0.001} onClick={() => step(-1)}><ZoomOut /></Button>
-            <output aria-label="Текущий масштаб">{Math.round(scale * 100)}%</output>
-            <Button variant="ghost" size="icon" aria-label="Увеличить" title="Увеличить" disabled={scale >= zoomRange.max - 0.001} onClick={() => step(1)}><ZoomIn /></Button>
-            <Button variant="ghost" size="sm" aria-pressed={zoom === 'width'} onClick={() => setZoom('width')}>По ширине</Button>
-            <Button variant="ghost" size="sm" aria-pressed={zoom === 'page'} onClick={() => setZoom('page')}>Целая страница</Button>
-          </>}
-          <span className="viewer-mode">{template ? `Просмотр по текущим данным${stamped ? ' · с подписью и печатью' : ''}` : 'Шаблон не выбран'}</span>
-          <Button variant="ghost" size="sm" aria-expanded={panel} onClick={() => setPanel(!panel)}>{panel ? <PanelRightClose /> : <PanelRightOpen />}{panel ? 'Скрыть сведения' : 'Показать сведения'}</Button>
-        </div>
+        <SheetToolbar ready={!!template} zoom={zoom} setZoom={setZoom} scale={scale} panel={panel} setPanel={setPanel} note={template ? `Просмотр по текущим данным${stamped ? ' · с подписью и печатью' : ''}` : 'Шаблон не выбран'} />
         {template ? <DocumentSheet key={`${contract.id}:${contract.updated_at}:${stamped}`} className="fill" zoom={zoom} onScale={setScale} documentId={contract.id} templateId={template.id} stamp={contract.updated_at} fallback={<div className="contract-plain">{plain}</div>} facsimile={stamped} /> : <div className="contract-plain">{plain}<p className="form-notice">Чтобы видеть договор в оформлении шаблона и сформировать файл Word, выберите шаблон в карточке договора (кнопка «Изменить»).</p></div>}
       </section>
       {panel && <aside className="contract-side" aria-label="Сведения о договоре">

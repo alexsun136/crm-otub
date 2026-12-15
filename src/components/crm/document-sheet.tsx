@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
-import { LoaderCircle } from 'lucide-react';
+import { LoaderCircle, PanelRightClose, PanelRightOpen, ZoomIn, ZoomOut } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { documentPreview } from '@/lib/crm.functions';
 import { fillDocx } from '@/lib/docx-template';
 import { friendlyError } from '@/lib/crm-rules';
@@ -62,4 +63,21 @@ export function DocumentSheet({ documentId, templateId, stamp, fallback, facsimi
   }, [drawn, zoom]);
   if (query.isError || broken) return <><div className="missing-list" role="alert">{query.isError ? friendlyError(query.error) : 'Не удалось показать документ в оформлении шаблона.'} Ниже — данные документа в простом виде.</div>{fallback}</>;
   return <div ref={area} className={`document-sheet ${className}`.trim()}>{!drawn && <div className="sheet-loading"><LoaderCircle className="animate-spin"/>Готовим просмотр по шаблону…</div>}<div ref={host} data-testid="document-sheet" className={drawn ? 'sheet-host' : 'sheet-host sheet-hidden'}/></div>;
+}
+
+/** Zoom buttons and the side panel switch above a document; the window keeps the zoom, the shown scale and the panel state. */
+export function SheetToolbar({ ready, zoom, setZoom, scale, panel, setPanel, note }: { ready: boolean; zoom: SheetZoom; setZoom: (zoom: SheetZoom) => void; scale: number; panel: boolean; setPanel: (open: boolean) => void; note: string }) {
+  // Steps land on the next round ten percent from what is on the screen now (87% → 90% or 80%).
+  const step = (direction: 1 | -1) => setZoom(Math.max(zoomRange.min, Math.min(zoomRange.max, (direction > 0 ? Math.floor(scale * 10 + 0.001) + 1 : Math.ceil(scale * 10 - 0.001) - 1) / 10)));
+  return <div className="viewer-bar" role="toolbar" aria-label="Масштаб документа">
+    {ready && <>
+      <Button variant="ghost" size="icon" aria-label="Уменьшить" title="Уменьшить" disabled={scale <= zoomRange.min + 0.001} onClick={() => step(-1)}><ZoomOut /></Button>
+      <output aria-label="Текущий масштаб">{Math.round(scale * 100)}%</output>
+      <Button variant="ghost" size="icon" aria-label="Увеличить" title="Увеличить" disabled={scale >= zoomRange.max - 0.001} onClick={() => step(1)}><ZoomIn /></Button>
+      <Button variant="ghost" size="sm" aria-pressed={zoom === 'width'} onClick={() => setZoom('width')}>По ширине</Button>
+      <Button variant="ghost" size="sm" aria-pressed={zoom === 'page'} onClick={() => setZoom('page')}>Целая страница</Button>
+    </>}
+    <span className="viewer-mode">{note}</span>
+    <Button variant="ghost" size="sm" aria-expanded={panel} onClick={() => setPanel(!panel)}>{panel ? <PanelRightClose /> : <PanelRightOpen />}{panel ? 'Скрыть сведения' : 'Показать сведения'}</Button>
+  </div>;
 }

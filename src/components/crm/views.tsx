@@ -15,6 +15,7 @@ import { mainContactLink, fullDate, directoryValues, directoryValueByBehavior, d
 import { DirectorySettings } from './directories';
 import { ClientCard } from './client-card';
 import { ContractCard } from './contract-card';
+import { ProposalCard } from './proposal-card';
 import { ServiceSettings } from './services';
 import { OrganizationSettings } from './organization';
 import { TemplateSettings } from './templates';
@@ -31,7 +32,7 @@ export function CrmView({ section, clientId }: { section: Section; clientId?: st
   if(loading) return <div className="loading-view"><LoaderCircle size={24}/>Загрузка рабочего пространства…</div>;
   if(error || !data) return <div className="empty-state"><AlertCircle/><strong>Не удалось загрузить данные</strong><p>{error}</p><Button className="mt-5" onClick={refresh}>Повторить</Button></div>;
   const open=(state: FormState)=>setForm(state);
-  return <>{clientId ? <ClientCard data={data} id={clientId} open={open} preview={setPreview}/> : section==='home' ? <Dashboard data={data} open={open}/> : section==='clients' ? <Clients data={data} open={open}/> : section==='training'||section==='safety' ? <Documents data={data} domain={section==='training'?'training':'safety'} open={open} preview={setPreview}/> : section==='pipeline' ? <Pipeline data={data} open={open}/> : section==='tasks' ? <Tasks data={data} open={open}/> : section==='employees' ? <Employees data={data}/> : <Settings data={data}/>}<RecordDialog form={form} onClose={()=>setForm(null)}/>{preview&&preview.kind==='Договор'&&!preview.demo?<ContractCard id={preview.id} onClose={()=>setPreview(null)} open={open}/>:<DocumentPreview document={preview} onClose={()=>setPreview(null)}/>}</>;
+  return <>{clientId ? <ClientCard data={data} id={clientId} open={open} preview={setPreview}/> : section==='home' ? <Dashboard data={data} open={open}/> : section==='clients' ? <Clients data={data} open={open}/> : section==='training'||section==='safety' ? <Documents data={data} domain={section==='training'?'training':'safety'} open={open} preview={setPreview}/> : section==='pipeline' ? <Pipeline data={data} open={open}/> : section==='tasks' ? <Tasks data={data} open={open}/> : section==='employees' ? <Employees data={data}/> : <Settings data={data}/>}<RecordDialog form={form} onClose={()=>setForm(null)}/>{preview&&preview.kind==='Договор'&&!preview.demo?<ContractCard id={preview.id} onClose={()=>setPreview(null)} open={open}/>:preview&&preview.kind==='Предложение'&&!preview.demo?<ProposalCard id={preview.id} onClose={()=>setPreview(null)} open={open}/>:<DocumentPreview document={preview} onClose={()=>setPreview(null)}/>}</>;
 }
 function Dashboard({ data, open }: { data: CrmData; open: (s: FormState)=>void }) {
   const { user }=useCrmAuth(); const change=useStateChange(); const stats=data.overview; const today=todayDate(); const completed=directoryValueByBehavior(data.directories,'task_status','completed','Выполнена'); const upcoming=data.tasks.filter(t=>t.status!==completed && t.due_date>=today).slice(0,4);
