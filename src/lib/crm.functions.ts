@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
 import { publicClient, readCrm, requireAdmin, requireDirectoryValue, saveClientRecord, findDuplicates, changeContactRecord, storeClientFile, clientFileAction, saveTemplateRecord, templateAction, generateProposal, proposalFileUrl, proposalPreview } from './crm.server';
 import { lineSchema, friendlyError, directionSchema, serviceSchema, clientSchema, contactActionSchema, duplicateProbeSchema } from './crm-rules';
+import { contractTypes, frameworkLines, frameworkType, lineProblems } from './contract';
 const text = z.string().trim().max(3000).default('');
 const directoryValue = z.string().trim().min(1, 'Выберите значение из справочника').max(120);
 const email = z.union([z.email(), z.literal('')]).default('');
@@ -10,7 +11,11 @@ const id = z.uuid().optional();
 const assigned = { id, employee_id: z.uuid() };
 const dealInput = z.object({ entity: z.literal('deal'), ...assigned, client_id: z.uuid(), contact_id: z.uuid().nullable().default(null), title: z.string().trim().min(1).max(250), amount: z.coerce.number().min(0).max(1e12), stage: directoryValue, close_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), comment: text });
 const taskInput = z.object({ entity: z.literal('task'), ...assigned, client_id: z.uuid().nullable(), deal_id: z.uuid().nullable(), title: z.string().trim().min(1).max(250), due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), due_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), status: directoryValue, priority: z.enum(['Обычный','Высокий','Низкий']), comment: text });
-const documentInput = z.object({ entity: z.literal('document'), ...assigned, client_id: z.uuid(), deal_id: z.uuid().nullable(), contact_id: z.uuid().nullable().default(null), kind: z.enum(['Предложение','Договор']), domain: z.enum(['training','safety']), template_id: z.uuid().nullable().default(null), proposal_id: z.uuid().nullable().default(null), valid_days: z.coerce.number().int('Срок действия — целое число дней').min(1, 'Срок действия — не меньше 1 дня').max(3650).default(60), vat_text: z.string().trim().max(200).default('в том числе НДС 5%'), number: z.string().trim().max(80).default(''), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), status: directoryValue, payment_terms: text, comment: text, items: z.array(lineSchema).min(1).max(100) });
+const documentInput = z.object({ entity: z.literal('document'), ...assigned, client_id: z.uuid(), deal_id: z.uuid().nullable(), contact_id: z.uuid().nullable().default(null), kind: z.enum(['Предложение','Договор']), domain: z.enum(['training','safety']), template_id: z.uuid().nullable().default(null), proposal_id: z.uuid().nullable().default(null), contract_type: z.enum(['', ...contractTypes]).default(''), valid_days: z.coerce.number().int('Срок действия — целое число дней').min(1, 'Срок действия — не меньше 1 дня').max(3650).default(60), vat_text: z.string().trim().max(200).default('в том числе НДС 5%'), number: z.string().trim().max(80).default(''), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), status: directoryValue, payment_terms: text, comment: text, items: z.array(lineSchema).max(100) }).superRefine((doc, ctx) => {
+  // A framework contract may have no services and carries no quantities; every other document needs both.
+  if (doc.kind === 'Договор' && doc.contract_type === '') ctx.addIssue({ code: 'custom', message: 'Выберите вид договора', path: ['contract_type'] });
+  for (const message of lineProblems(doc.kind === 'Договор' && doc.contract_type === frameworkType, doc.items)) ctx.addIssue({ code: 'custom', message, path: ['items'] });
+});
 const interactionInput = z.object({ entity: z.literal('interaction'), id, client_id: z.uuid(), text: z.string().trim().min(1).max(3000), kind: z.enum(['Звонок','Письмо','Встреча','Заметка']) });
 export const saveSchema = z.discriminatedUnion('entity', [dealInput, taskInput, documentInput, interactionInput]);
 export type SaveInput = z.input<typeof saveSchema>;
@@ -28,9 +33,14 @@ export const saveRecord = createServerFn({ method: 'POST' }).middleware([require
     // Proposals and contracts both get their number from the database; each kind has its own list of statuses.
     await requireDirectoryValue(db, data.kind === 'Договор' ? 'contract_status' : 'document_status', data.status);
     if (data.template_id) {
-      const [template, customer] = await Promise.all([db.from('document_templates').select('category,domains,client_types').eq('id', data.template_id).maybeSingle(), db.from('clients').select('type').eq('id', data.client_id).maybeSingle()]);
+      const [template, customer] = await Promise.all([db.from('document_templates').select('category,domains,client_types,contract_types').eq('id', data.template_id).maybeSingle(), db.from('clients').select('type').eq('id', data.client_id).maybeSingle()]);
       if (template.error || !template.data || template.data.category !== data.kind || !template.data.domains.includes(data.domain)) throw new Error('Шаблон не подходит для этого документа');
       if (template.data.client_types.length && !template.data.client_types.includes(customer.data?.type ?? '')) throw new Error('Шаблон не предназначен для этого типа заказчика');
+      if (data.kind === 'Договор' && template.data.contract_types.length && !template.data.contract_types.includes(data.contract_type)) throw new Error('Шаблон не предназначен для этого вида договора');
+    }
+    if (data.kind === 'Договор' && data.contract_type === frameworkType) {
+      const customer = await db.from('clients').select('type').eq('id', data.client_id).maybeSingle();
+      if (customer.data?.type === 'Физическое лицо') throw new Error('Рамочный договор заключается только с организацией или индивидуальным предпринимателем');
     }
     if (data.proposal_id) {
       if (data.kind !== 'Договор') throw new Error('На основании КП создаётся только договор');
@@ -44,7 +54,7 @@ export const saveRecord = createServerFn({ method: 'POST' }).middleware([require
   switch (entity) {
     case 'deal': { const v = dealInput.parse(data); const { entity: _e, id: _i, ...fields } = v; result = recordId ? await db.from('deals').update({ ...fields, ...common }).eq('id', recordId).select('id').single() : await db.from('deals').insert({ ...fields, ...common }).select('id').single(); break; }
     case 'task': { const v = taskInput.parse(data); const { entity: _e, id: _i, ...fields } = v; result = recordId ? await db.from('tasks').update({ ...fields, ...common }).eq('id', recordId).select('id').single() : await db.from('tasks').insert({ ...fields, ...common }).select('id').single(); break; }
-    case 'document': { const v = documentInput.parse(data); const { entity: _e, id: _i, ...rest } = v; const fields = { ...rest, number: rest.number || 'авто' }; result = recordId ? await db.from('documents').update({ ...fields, ...common }).eq('id', recordId).select('id').single() : await db.from('documents').insert({ ...fields, ...common }).select('id').single(); break; }
+    case 'document': { const v = documentInput.parse(data); const { entity: _e, id: _i, ...rest } = v; const framework = rest.kind === 'Договор' && rest.contract_type === frameworkType; const fields = { ...rest, contract_type: rest.kind === 'Договор' ? rest.contract_type : '', items: framework ? frameworkLines(rest.items) : rest.items, number: rest.number || 'авто' }; result = recordId ? await db.from('documents').update({ ...fields, ...common }).eq('id', recordId).select('id').single() : await db.from('documents').insert({ ...fields, ...common }).select('id').single(); break; }
     case 'interaction': { const v = interactionInput.parse(data); const { entity: _e, id: _i, ...fields } = v; result = await db.from('interactions').insert({ ...fields, owner_id: owner }).select('id').single(); if (!result.error) await db.from('clients').update({ last_contact: new Date().toISOString().slice(0,10) }).eq('id', fields.client_id); break; }
   }
   void values;
@@ -174,7 +184,7 @@ export const uploadClientFile = createServerFn({ method: 'POST' }).middleware([r
 }).handler(({ data, context }) => storeClientFile(context.supabase, context.userId, data.clientId, data.file));
 export const changeClientFile = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ action: z.enum(['url', 'delete']), id: z.uuid() }).parse(input)).handler(({ data, context }) => clientFileAction(context.supabase, data.action, data.id));
 
-export const templateSchema = z.object({ id: z.uuid().optional(), name: z.string().trim().min(1, 'Укажите название шаблона').max(200), description: z.string().trim().max(1000).default(''), category: z.enum(['Предложение', 'Договор', 'Допсоглашение']), domains: z.array(z.enum(['training', 'safety'])).min(1, 'Выберите хотя бы один раздел'), client_types: z.array(z.enum(['Организация', 'Индивидуальный предприниматель', 'Физическое лицо'])).max(3).default([]), status: z.enum(['draft', 'active', 'archived']), required_vars: z.array(z.string().max(60)).max(60).default([]), file_name_pattern: z.string().trim().max(200).default('') });
+export const templateSchema = z.object({ id: z.uuid().optional(), name: z.string().trim().min(1, 'Укажите название шаблона').max(200), description: z.string().trim().max(1000).default(''), category: z.enum(['Предложение', 'Договор', 'Допсоглашение']), domains: z.array(z.enum(['training', 'safety'])).min(1, 'Выберите хотя бы один раздел'), client_types: z.array(z.enum(['Организация', 'Индивидуальный предприниматель', 'Физическое лицо'])).max(3).default([]), contract_types: z.array(z.enum(contractTypes)).max(2).default([]), status: z.enum(['draft', 'active', 'archived']), required_vars: z.array(z.string().max(60)).max(60).default([]), file_name_pattern: z.string().trim().max(200).default('') });
 export type TemplateFields = z.input<typeof templateSchema>;
 const maxTemplateSize = 20 * 1024 * 1024;
 export const saveTemplate = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => {

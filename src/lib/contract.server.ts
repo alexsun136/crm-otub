@@ -18,7 +18,7 @@ export async function readContractSource(db: Db, doc: DocumentRow, organization:
     doc.proposal_id ? db.from('documents').select('number,date').eq('id', doc.proposal_id).maybeSingle() : null,
   ]);
   const lines = lineSchema.array().safeParse(doc.items);
-  return { number: doc.number, date: doc.date, vat: doc.vat_text, paymentTerms: doc.payment_terms, comment: doc.comment, lines: lines.success ? lines.data : [], client: client.data ?? null, contact: contact?.data ? { ...contact.data, position: link?.data?.position ?? '' } : null, manager: employee.data ?? null, organization, proposal: proposal?.data ?? null };
+  return { number: doc.number, date: doc.date, vat: doc.vat_text, paymentTerms: doc.payment_terms, comment: doc.comment, contractType: doc.contract_type, lines: lines.success ? lines.data : [], client: client.data ?? null, contact: contact?.data ? { ...contact.data, position: link?.data?.position ?? '' } : null, manager: employee.data ?? null, organization, proposal: proposal?.data ?? null };
 }
 async function contractRow(db: Db, id: string) {
   const doc = await db.from('documents').select('*').eq('id', id).single();

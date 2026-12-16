@@ -223,7 +223,7 @@ export async function clientFileAction(db: Db, action: 'url' | 'delete', id: str
 // always after the caller's own row access has been confirmed through their session client.
 export const documentBucket = 'crm-documents';
 export const docxMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-export type TemplateInput = { id?: string | undefined; name: string; description: string; category: TemplateCategory; domains: ('training' | 'safety')[]; client_types: string[]; status: 'draft' | 'active' | 'archived'; required_vars: string[]; file_name_pattern: string; file: File | null };
+export type TemplateInput = { id?: string | undefined; name: string; description: string; category: TemplateCategory; domains: ('training' | 'safety')[]; client_types: string[]; contract_types: string[]; status: 'draft' | 'active' | 'archived'; required_vars: string[]; file_name_pattern: string; file: File | null };
 export async function saveTemplateRecord(db: Db, userId: string, input: TemplateInput) {
   await requireAdmin(db, userId);
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
@@ -241,7 +241,7 @@ export async function saveTemplateRecord(db: Db, userId: string, input: Template
   const variables = filePatch?.variables ?? current?.data.variables ?? [];
   const cleanup = async () => { if (filePatch) await supabaseAdmin.storage.from(documentBucket).remove([filePatch.file_path]); };
   if (input.status === 'active' && !filePatch && !current?.data.file_path) throw new Error('Загрузите файл шаблона, прежде чем делать его активным');
-  const row = { name: input.name, description: input.description, category: input.category, domains: input.domains, client_types: input.client_types, status: input.status, required_vars: input.required_vars.filter(v => variables.includes(v)), file_name_pattern: input.file_name_pattern, updated_at: new Date().toISOString(), ...(filePatch ?? {}) };
+  const row = { name: input.name, description: input.description, category: input.category, domains: input.domains, client_types: input.client_types, contract_types: input.category === 'Договор' ? input.contract_types : [], status: input.status, required_vars: input.required_vars.filter(v => variables.includes(v)), file_name_pattern: input.file_name_pattern, updated_at: new Date().toISOString(), ...(filePatch ?? {}) };
   const result = input.id ? await db.from('document_templates').update(row).eq('id', input.id).select('id').single() : await db.from('document_templates').insert(row).select('id').single();
   if (result.error) { await cleanup(); fail(result.error, 'template save'); }
   if (filePatch && current?.data.file_path) await supabaseAdmin.storage.from(documentBucket).remove([current.data.file_path]);

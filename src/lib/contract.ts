@@ -13,15 +13,31 @@ export const paymentOptions = ['100% предоплата', 'Постоплат�
 export const contractFileKinds = { scan: 'Скан подписанного документа', edited: 'Отредактированный Word', invoice: 'Счёт', other: 'Другой файл' } as const;
 export type ContractFileKind = keyof typeof contractFileKinds;
 
-/** A template is offered when it is active, belongs to the section and suits the customer's type (no types marked = any customer). */
-export function templateFits(template: { status: string; category: string; domains: string[]; client_types: string[] }, need: { category: TemplateCategory; domain: string; clientType?: string | undefined }) {
-  return template.status === 'active' && template.category === need.category && template.domains.includes(need.domain) && (template.client_types.length === 0 || !need.clientType || template.client_types.includes(need.clientType));
+export const contractTypes = ['Рамочный', 'С фиксированной стоимостью'] as const;
+export type ContractType = (typeof contractTypes)[number];
+export const frameworkType: ContractType = 'Рамочный';
+/** A framework contract is made only with organisations and entrepreneurs; a fixed-price one with anybody. */
+export function contractTypesFor(clientType: string | undefined): ContractType[] { return clientType === 'Физическое лицо' ? ['С фиксированной стоимостью'] : [...contractTypes]; }
+/** A framework contract names services and their prices, without quantities and sums. */
+export function frameworkLines<T extends { quantity: number }>(lines: T[]): T[] { return lines.map(line => ({ ...line, quantity: 0 })); }
+/** What is wrong with the services of a document; only a framework contract may go without services and quantities. */
+export function lineProblems(framework: boolean, items: { quantity: number }[]): string[] {
+  if (framework) return [];
+  return [...(items.length ? [] : ['Добавьте хотя бы одну услугу']), ...items.flatMap((item, index) => item.quantity < 1 ? [`Количество в позиции № ${index + 1} — не меньше 1`] : [])];
+}
+
+/** A template is offered when it is active, belongs to the section, suits the customer's type and, for a contract, its kind (nothing marked = any). */
+export function templateFits(template: { status: string; category: string; domains: string[]; client_types: string[]; contract_types?: string[] | undefined }, need: { category: TemplateCategory; domain: string; clientType?: string | undefined; contractType?: string | undefined }) {
+  return template.status === 'active' && template.category === need.category && template.domains.includes(need.domain) && (template.client_types.length === 0 || !need.clientType || template.client_types.includes(need.clientType))
+    && (need.category !== 'Договор' || !template.contract_types?.length || !need.contractType || template.contract_types.includes(need.contractType));
 }
 
 export type ContractLine = { name: string; doc?: string | undefined; hours: number; quantity: number; price: number; unit?: string | undefined };
 export type ContractClient = { type: string; name: string; short_name: string; person_name: string; name_genitive: string; inn: string; kpp: string; ogrn: string; address: string; actual_address: string; postal_address: string; bank: string; account: string; correspondent_account: string; bik: string; phones: string[]; email: string; general_director: string; director_genitive: string; director_position: string; director_position_genitive: string; acts_on_basis: string; poa_number: string; poa_date: string | null; passport_series: string; passport_number: string; passport_issued_by: string; passport_issue_date: string | null; passport_department_code: string; birth_date: string | null };
 export type ContractSource = {
   number: string; date: string; vat: string; paymentTerms: string; comment: string; lines: ContractLine[];
+  /** «Рамочный» leaves quantities, sums and the total out of the document. */
+  contractType?: string | undefined;
   client: ContractClient | null;
   contact: { name: string; phone: string; email: string; position: string } | null;
   manager: { name: string; job_title: string; phone: string; email: string } | null;
@@ -40,12 +56,12 @@ function signerShortName(fullName: string): string {
 }
 /** Values of every variable for a contract; variables of other documents are present but empty, so none stays in the text as «{{…}}». */
 export function contractValues(source: ContractSource): { values: Record<string, string>; rows: Record<string, string>[] } {
-  const c = source.client; const sum = total(source.lines); const person = c?.type === 'Физическое лицо' ? c.name : c?.type === 'Индивидуальный предприниматель' ? c.person_name : '';
+  const c = source.client; const framework = source.contractType === frameworkType; const sum = total(source.lines); const person = c?.type === 'Физическое лицо' ? c.name : c?.type === 'Индивидуальный предприниматель' ? c.person_name : '';
   const blank = Object.fromEntries(templateVariables.filter(v => !v.row).map(v => [v.key, '']));
   return {
     values: {
       ...blank, ...organizationValues(source.organization),
-      'contract.number': source.number, 'contract.date': ruDate(source.date), 'contract.total': amount(sum), 'contract.total_words': rublesInWords(sum), 'contract.payment_terms': source.paymentTerms, 'contract.vat': source.vat, 'contract.comment': source.comment,
+      'contract.number': source.number, 'contract.date': ruDate(source.date), 'contract.type': source.contractType ?? '', 'contract.total': framework ? '' : amount(sum), 'contract.total_words': framework ? '' : rublesInWords(sum), 'contract.payment_terms': source.paymentTerms, 'contract.vat': source.vat, 'contract.comment': source.comment,
       'customer.full_name': c?.name ?? '', 'customer.short_name': c?.short_name || c?.name || '', 'customer.full_name_genitive': c?.name_genitive || c?.name || '', 'customer.inn': c?.inn ?? '', 'customer.kpp': c?.kpp ?? '', 'customer.ogrn': c?.ogrn ?? '',
       'customer.legal_address': c?.address ?? '', 'customer.postal_address': c?.postal_address || c?.address || '', 'customer.address': c?.address || c?.actual_address || c?.postal_address || '',
       'customer.bank_name': c?.bank ?? '', 'customer.bank_account': c?.account ?? '', 'customer.bank_corr_account': c?.correspondent_account ?? '', 'customer.bank_bik': c?.bik ?? '',
@@ -63,7 +79,7 @@ export function contractValues(source: ContractSource): { values: Record<string,
       'cont.fio': source.contact?.name ?? '', 'cont.dolzhnost': source.contact?.position ?? '', 'cont.tel': source.contact?.phone ?? '', 'cont.email': source.contact?.email ?? '',
       'manager.fio': source.manager?.name ?? '', 'manager.dolzhnost': source.manager?.job_title ?? '', 'manager.tel': source.manager?.phone ?? '', 'manager.email': source.manager?.email ?? '',
     },
-    rows: source.lines.map((line, index) => ({ 'poz.number': String(index + 1), 'poz.name': line.name, 'poz.doc': line.doc ?? '', 'poz.chas': line.hours ? String(line.hours) : '', 'poz.ed': line.unit ?? '', 'poz.cena': amount(line.price), 'poz.kolichestvo': String(line.quantity), 'poz.summa': amount(lineSum(line)) })),
+    rows: source.lines.map((line, index) => ({ 'poz.number': String(index + 1), 'poz.name': line.name, 'poz.doc': line.doc ?? '', 'poz.chas': line.hours ? String(line.hours) : '', 'poz.ed': line.unit ?? '', 'poz.cena': amount(line.price), 'poz.kolichestvo': framework ? '' : String(line.quantity), 'poz.summa': framework ? '' : amount(lineSum(line)) })),
   };
 }
 export type AddendumSource = { number: number; date: string; changes: string; total: number | null };
@@ -78,15 +94,17 @@ const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 export function missingContractData(source: ContractSource, required: string[], filled: { values: Record<string, string>; rows: Record<string, string>[] } = contractValues(source)): string[] {
   const missing: string[] = []; const add = (text: string) => { if (!missing.includes(text)) missing.push(text); };
   if (!source.client) add('заказчик');
-  if (!source.lines.length) add('хотя бы одна услуга');
+  const framework = source.contractType === frameworkType;
+  if (!source.lines.length && !framework) add('хотя бы одна услуга');
   source.lines.forEach((line, index) => {
     if (!line.name.trim()) add(`наименование в позиции № ${index + 1}`);
-    if (!Number.isInteger(line.quantity) || line.quantity < 1) add(`количество в позиции № ${index + 1}`);
+    if (!framework && (!Number.isInteger(line.quantity) || line.quantity < 1)) add(`количество в позиции № ${index + 1}`);
     if (!Number.isFinite(line.price) || line.price < 0) add(`цена в позиции № ${index + 1}`);
   });
   for (const key of required) {
     if (isImageVariable(key)) continue;
-    if (isRowVariable(key)) { if (key !== 'poz.name' && key !== 'poz.kolichestvo' && key !== 'poz.cena') filled.rows.forEach((row, index) => { if (!(row[key] ?? '').trim()) add(`${lower(variableLabel(key))} в позиции № ${index + 1}`); }); }
+    if (isRowVariable(key)) { if (key !== 'poz.name' && key !== 'poz.kolichestvo' && key !== 'poz.cena' && !(framework && key === 'poz.summa')) filled.rows.forEach((row, index) => { if (!(row[key] ?? '').trim()) add(`${lower(variableLabel(key))} в позиции № ${index + 1}`); }); }
+    else if (framework && (key === 'contract.total' || key === 'contract.total_words')) continue;
     else if (!(filled.values[key] ?? '').trim()) add(missingNames[key] ?? lower(variableLabel(key)));
   }
   return missing;

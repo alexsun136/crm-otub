@@ -6,7 +6,7 @@ import { CircleAlert, CircleCheck, Download, FileText, LoaderCircle, Pencil, Plu
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { addendumSchema, contractFileKinds, invoiceSchema, missingContractData, templateFits, type ContractFileKind } from '@/lib/contract';
+import { addendumSchema, contractFileKinds, frameworkType, invoiceSchema, missingContractData, templateFits, type ContractFileKind } from '@/lib/contract';
 import { changeContract, saveContractAddendum, saveContractInvoice, uploadContractFile, type ContractAction } from '@/lib/contract.functions';
 import { directoryValues, friendlyError, fullDate, money, todayDate } from '@/lib/crm-rules';
 import { imageVariables } from '@/lib/docx-template';
@@ -131,11 +131,11 @@ export function ContractCard({ id, onClose, open }: { id: string; onClose: () =>
   if (!data || !contract) return null;
   const client = data.clients.find(item => item.id === contract.client_id); const employee = data.employees.find(item => item.id === contract.employee_id); const person = data.contacts.find(item => item.id === contract.contact_id);
   const link = data.clientContacts.find(item => item.client_id === contract.client_id && item.contact_id === contract.contact_id); const deal = data.deals.find(item => item.id === contract.deal_id); const proposal = data.documents.find(item => item.id === contract.proposal_id);
-  const template = data.templates.find(item => item.id === contract.template_id); const allowed = facsimileAllowed(data.roles.find(role => role.user_id === data.userId)); const places = !!template && template.variables.some(key => imageVariables.includes(key)); const stamped = allowed && places && facsimile; const versions = documentVersions(data, contract.id); const lines = parseLines(contract.items); const statuses = directoryValues(data.directories, 'contract_status');
+  const template = data.templates.find(item => item.id === contract.template_id); const allowed = facsimileAllowed(data.roles.find(role => role.user_id === data.userId)); const places = !!template && template.variables.some(key => imageVariables.includes(key)); const stamped = allowed && places && facsimile; const versions = documentVersions(data, contract.id); const lines = parseLines(contract.items); const framework = contract.contract_type === frameworkType; const statuses = directoryValues(data.directories, 'contract_status');
   // Our own organisation card is closed to managers, so its variables are checked by the server when the file is built.
-  const missing = template ? missingContractData({ number: contract.number, date: contract.date, vat: contract.vat_text, paymentTerms: contract.payment_terms, comment: contract.comment, lines, client: client ?? null, contact: person ? { name: person.name, phone: person.phone, email: person.email, position: link?.position ?? '' } : null, manager: employee ?? null, proposal: proposal ? { number: proposal.number, date: proposal.date } : null }, template.required_vars.filter(key => !key.startsWith('uc.'))) : [];
+  const missing = template ? missingContractData({ number: contract.number, date: contract.date, vat: contract.vat_text, paymentTerms: contract.payment_terms, comment: contract.comment, contractType: contract.contract_type, lines, client: client ?? null, contact: person ? { name: person.name, phone: person.phone, email: person.email, position: link?.position ?? '' } : null, manager: employee ?? null, proposal: proposal ? { number: proposal.number, date: proposal.date } : null }, template.required_vars.filter(key => !key.startsWith('uc.'))) : [];
   const count = { contract: 0, files: data.contractFiles.filter(file => file.document_id === id && !file.addendum_id && !file.invoice_id).length, invoices: data.invoices.filter(invoice => invoice.document_id === id && !invoice.addendum_id).length, addenda: data.addenda.filter(addendum => addendum.document_id === id).length };
-  const plain = <div className="table-wrap"><table className="crm-table"><thead><tr><th>Услуга</th><th>Кол-во</th><th>Ед. изм.</th><th>Цена</th><th>Сумма</th></tr></thead><tbody>{lines.map((line, index) => <tr key={index}><td>{line.name}</td><td>{line.quantity}</td><td>{line.unit}</td><td>{money(line.price)}</td><td>{money(line.quantity * line.price)}</td></tr>)}</tbody></table></div>;
+  const plain = <div className="table-wrap"><table className="crm-table"><thead><tr><th>Услуга</th>{!framework && <th>Кол-во</th>}<th>Ед. изм.</th><th>Цена</th>{!framework && <th>Сумма</th>}</tr></thead><tbody>{lines.map((line, index) => <tr key={index}><td>{line.name}</td>{!framework && <td>{line.quantity}</td>}<td>{line.unit}</td><td>{money(line.price)}</td>{!framework && <td>{money(line.quantity * line.price)}</td>}</tr>)}{lines.length === 0 && <tr><td colSpan={3}>Услуги в договор не перенесены</td></tr>}</tbody></table></div>;
   const latest = versions[0]; const locked = !!latest?.facsimile && !allowed; const author = (userId: string | null) => data.employees.find(item => item.user_id === userId)?.name;
   return <Dialog open onOpenChange={state => { if (!state) onClose(); }}><DialogContent className="form-dialog contract-dialog">
     <header className="contract-head">
@@ -158,7 +158,8 @@ export function ContractCard({ id, onClose, open }: { id: string; onClose: () =>
         {missing.length > 0 ? <div className="missing-list" role="alert"><CircleAlert />{missingMessage(missing, 'договор')}</div> : template ? <div className="ready-note"><CircleCheck />Данных карточки достаточно, договор можно формировать.</div> : <div className="missing-list" role="alert"><CircleAlert />Шаблон не выбран: файл Word сформировать нельзя.</div>}
         <dl className="detail-fields contract-facts">
           <div><dt>Заказчик</dt><dd>{client?.name ?? '—'}</dd></div>
-          <div><dt>Стоимость</dt><dd><strong>{money(contract.total)}</strong> · {contract.vat_text}</dd></div>
+          <div><dt>Вид договора</dt><dd>{contract.contract_type || '—'}</dd></div>
+          <div><dt>Стоимость</dt><dd>{framework ? 'Не фиксируется' : <strong>{money(contract.total)}</strong>} · {contract.vat_text}</dd></div>
           <div><dt>Порядок оплаты</dt><dd>{contract.payment_terms || '—'}</dd></div>
           <div><dt>Контактное лицо</dt><dd>{person ? `${person.name}${link?.position ? `, ${link.position}` : ''}` : '—'}</dd></div>
           <div><dt>Ответственный менеджер</dt><dd>{employee?.name ?? '—'}</dd></div>

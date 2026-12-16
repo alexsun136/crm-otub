@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addendumSchema, addendumValues, contractValues, missingContractData, templateFits, type ContractSource } from '@/lib/contract';
+import { addendumSchema, addendumValues, contractTypesFor, contractValues, frameworkLines, lineProblems, missingContractData, templateFits, type ContractSource } from '@/lib/contract';
 import { fillDocx, fillFileName, inspectTemplate, templateVariables } from '@/lib/docx-template';
 import { numberInWords, rublesInWords } from '@/lib/money-words';
 import { missingMessage } from '@/lib/proposal';
@@ -146,5 +146,38 @@ describe('выбор шаблона и проверка перед формир�
     const filled = addendumValues(source, { number: 1, date: '2027-01-20', changes: '', total: null });
     expect(missingContractData(source, ['agreement.changes'], filled)).toEqual(['описание изменений']);
     expect(missingContractData(source, ['contract.number', 'poz.ed'])).toEqual([]);
+  });
+});
+
+describe('вид договора', () => {
+  it('рамочный доступен организации и ИП, физическому лицу — только с фиксированной стоимостью', () => {
+    expect(contractTypesFor('Организация')).toEqual(['Рамочный', 'С фиксированной стоимостью']);
+    expect(contractTypesFor('Индивидуальный предприниматель')).toEqual(['Рамочный', 'С фиксированной стоимостью']);
+    expect(contractTypesFor('Физическое лицо')).toEqual(['С фиксированной стоимостью']);
+  });
+  it('в рамочный договор переносятся наименования и цена без количества и суммы', () => {
+    const lines = frameworkLines(source.lines);
+    expect(lines.map(line => [line.name, line.price, line.quantity])).toEqual([['Охрана труда', 2200, 0], ['Пожарная безопасность', 1500.5, 0]]);
+    const filled = contractValues({ ...source, contractType: 'Рамочный', lines });
+    expect(filled.values['contract.type']).toBe('Рамочный');
+    expect(filled.values['contract.total']).toBe('');
+    expect(filled.values['contract.total_words']).toBe('');
+    expect(filled.rows[0]).toMatchObject({ 'poz.name': 'Охрана труда', 'poz.cena': '2 200', 'poz.kolichestvo': '', 'poz.summa': '' });
+  });
+  it('рамочный договор формируется без услуг и без суммы, с фиксированной стоимостью — нет', () => {
+    expect(missingContractData({ ...source, contractType: 'Рамочный', lines: [] }, ['contract.total', 'contract.total_words'])).toEqual([]);
+    expect(missingContractData({ ...source, contractType: 'С фиксированной стоимостью', lines: [] }, [])).toContain('хотя бы одна услуга');
+  });
+  it('количество обязательно везде, кроме рамочного договора', () => {
+    expect(lineProblems(false, [{ quantity: 0 }])).toEqual(['Количество в позиции № 1 — не меньше 1']);
+    expect(lineProblems(false, [])).toEqual(['Добавьте хотя бы одну услугу']);
+    expect(lineProblems(true, [])).toEqual([]);
+    expect(lineProblems(true, [{ quantity: 0 }])).toEqual([]);
+  });
+  it('шаблон предлагается только для своего вида договора', () => {
+    const template = { status: 'active', category: 'Договор', domains: ['training'], client_types: [], contract_types: ['Рамочный'] };
+    expect(templateFits(template, { category: 'Договор', domain: 'training', contractType: 'Рамочный' })).toBe(true);
+    expect(templateFits(template, { category: 'Договор', domain: 'training', contractType: 'С фиксированной стоимостью' })).toBe(false);
+    expect(templateFits({ ...template, contract_types: [] }, { category: 'Договор', domain: 'training', contractType: 'С фиксированной стоимостью' })).toBe(true);
   });
 });

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { DirectoryEntry, DirectoryKind } from './crm-types';
 
-export const lineSchema = z.object({ name: z.string().trim().min(1).max(1000), doc: z.string().trim().max(600).default(''), hours: z.coerce.number().int().min(0).max(10000).default(0), quantity: z.coerce.number().int().min(1).max(100000), price: z.coerce.number().min(0).max(100000000), unit: z.string().trim().max(40).default('Человек'), currency: z.string().trim().max(40).default('Рубль') });
+export const lineSchema = z.object({ name: z.string().trim().min(1).max(1000), doc: z.string().trim().max(600).default(''), hours: z.coerce.number().int().min(0).max(10000).default(0), quantity: z.coerce.number().int().min(0).max(100000), price: z.coerce.number().min(0).max(100000000), unit: z.string().trim().max(40).default('Человек'), currency: z.string().trim().max(40).default('Рубль') });
 export const issuedDocumentOptions = ['Протокол проверки знания требований ОТ', 'Удостоверение о повышении квалификации', 'Диплом о профессиональной переподготовке', 'Свидетельство о профессии рабочего', 'Сертификат', 'Удостоверение', 'Протокол проверки знания, удостоверения о допуске к работам на высоте', 'Личная книжка (при необходимости)', 'Свидетельство об обучении, удостоверения установленного образца (без отметок)', 'Протокол проверки знания, удостоверения о допуске к работам в ОЗП'] as const;
 export const catalogStatusNames = { active: 'Активно', archived: 'В архиве' } as const;
 const catalogStatus = z.enum(['active', 'archived']).default('active');

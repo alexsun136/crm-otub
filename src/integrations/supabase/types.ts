@@ -734,6 +734,7 @@ export type Database = {
         Row: {
           category: string
           client_types: string[]
+          contract_types: string[]
           created_at: string
           description: string
           domains: string[]
@@ -752,6 +753,7 @@ export type Database = {
         Insert: {
           category?: string
           client_types?: string[]
+          contract_types?: string[]
           created_at?: string
           description?: string
           domains?: string[]
@@ -769,6 +771,7 @@ export type Database = {
         Update: {
           category?: string
           client_types?: string[]
+          contract_types?: string[]
           created_at?: string
           description?: string
           domains?: string[]
@@ -790,6 +793,7 @@ export type Database = {
           client_id: string
           comment: string
           contact_id: string | null
+          contract_type: string
           created_at: string
           date: string
           deal_id: string | null
@@ -815,6 +819,7 @@ export type Database = {
           client_id: string
           comment?: string
           contact_id?: string | null
+          contract_type?: string
           created_at?: string
           date?: string
           deal_id?: string | null
@@ -839,6 +844,7 @@ export type Database = {
           client_id?: string
           comment?: string
           contact_id?: string | null
+          contract_type?: string
           created_at?: string
           date?: string
           deal_id?: string | null

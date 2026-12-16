@@ -52,6 +52,7 @@ export const templateVariables: TemplateVariable[] = [
   { key: 'contract.payment_terms', label: 'Порядок оплаты', group: 'Договор' },
   { key: 'contract.vat', label: 'Текст об НДС в договоре', group: 'Договор' },
   { key: 'contract.comment', label: 'Дополнительные условия договора', group: 'Договор' },
+  { key: 'contract.type', label: 'Вид договора', group: 'Договор' },
   { key: 'customer.full_name', label: 'Полное наименование заказчика или ФИО', group: 'Заказчик' },
   { key: 'customer.short_name', label: 'Сокращённое наименование заказчика', group: 'Заказчик' },
   { key: 'customer.full_name_genitive', label: 'Наименование заказчика в родительном падеже', group: 'Заказчик' },

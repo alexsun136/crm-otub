@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { clientTypes, friendlyError, type ClientType } from '@/lib/crm-rules';
-import { defaultFileNames } from '@/lib/contract';
+import { contractTypes, defaultFileNames, type ContractType } from '@/lib/contract';
 import { changeTemplate, saveTemplate, templateSchema } from '@/lib/crm.functions';
 import { inspectTemplate, isImageVariable, templateVariables, variableLabel, type TemplateCheck } from '@/lib/docx-template';
 import type { CrmData, DocumentTemplate } from '@/lib/crm-types';
@@ -22,8 +22,9 @@ const isStatus = (value: string): value is Status => value in templateStatusName
 const isCategory = (value: string): value is Category => value in templateCategoryNames;
 const isDomain = (value: string): value is Domain => value in domainNames;
 // Optional by nature: a manager may leave the extra text empty, and a recipient contact is not in every template.
-const optionalByDefault = new Set(['kp.dop', 'contract.comment', 'signer.power_of_attorney', 'customer.kpp', 'customer.postal_address', 'customer.phone', 'customer.email', 'customer.passport_series', 'customer.passport_number', 'customer.passport_issued_by', 'customer.passport_issue_date', 'customer.passport_department_code', 'customer.birth_date', 'customer.registration_address', 'agreement.total', 'agreement.total_words', 'kp.number', 'kp.date']);
+const optionalByDefault = new Set(['kp.dop', 'contract.comment', 'contract.type', 'signer.power_of_attorney', 'customer.kpp', 'customer.postal_address', 'customer.phone', 'customer.email', 'customer.passport_series', 'customer.passport_number', 'customer.passport_issued_by', 'customer.passport_issue_date', 'customer.passport_department_code', 'customer.birth_date', 'customer.registration_address', 'agreement.total', 'agreement.total_words', 'kp.number', 'kp.date']);
 const isClientType = (value: string): value is ClientType => clientTypes.some(type => type === value);
+const isContractType = (value: string): value is ContractType => contractTypes.some(type => type === value);
 
 export function TemplateSettings({ data }: { data: CrmData }) {
   const admin = data.roles.some(role => role.user_id === data.userId && role.role === 'admin');
@@ -35,7 +36,7 @@ export function TemplateSettings({ data }: { data: CrmData }) {
     <div className="template-heading"><div><h2>Шаблоны документов</h2><p className="form-notice">{admin ? 'Документ Word с переменными. Менеджер выбирает шаблон в КП, договоре или дополнительном соглашении, CRM подставляет данные и формирует файл.' : 'Шаблоны настраивает администратор. Вы выбираете подходящий шаблон при создании КП или договора.'}</p></div>{admin && <Button onClick={() => setForm({ template: null })}><Plus />Создать шаблон</Button>}</div>
     <div className="template-list">{data.templates.map(template => <article className="template-row" key={template.id}>
       <FileText size={17} className="text-muted-foreground shrink-0" />
-      <div className="template-name"><strong>{template.name}</strong><small>{template.domains.filter(isDomain).map(d => domainNames[d]).join(', ')} · {template.client_types.length ? template.client_types.join(', ') : 'для любых заказчиков'} · версия {template.version}{template.description ? ` · ${template.description}` : ''}</small></div>
+      <div className="template-name"><strong>{template.name}</strong><small>{template.domains.filter(isDomain).map(d => domainNames[d]).join(', ')} · {template.client_types.length ? template.client_types.join(', ') : 'для любых заказчиков'}{template.category === 'Договор' ? ` · ${template.contract_types.length ? template.contract_types.map(type => type.toLowerCase()).join(', ') : 'любой вид договора'}` : ''} · версия {template.version}{template.description ? ` · ${template.description}` : ''}</small></div>
       <span className="status-badge blue">{isCategory(template.category) ? templateCategoryNames[template.category] : template.category}</span>
       <span className={`status-badge ${template.status === 'active' ? '' : 'neutral'}`}>{isStatus(template.status) ? templateStatusNames[template.status] : template.status}</span>
       {admin && <div className="template-actions"><Button variant="ghost" size="icon" title="Скачать файл шаблона" disabled={!template.file_path || action.isPending} onClick={() => action.mutate({ action: 'url', id: template.id })}><Download size={15} /></Button><Button variant="ghost" size="icon" title="Изменить шаблон" onClick={() => setForm({ template })}><Pencil size={15} /></Button><Button variant="ghost" size="icon" title="Удалить шаблон" disabled={action.isPending} onClick={() => remove(template)}><Trash2 size={15} /></Button></div>}
@@ -54,6 +55,7 @@ function TemplateForm({ template, onClose }: { template: DocumentTemplate | null
   const [status, setStatus] = useState<Status>(template && isStatus(template.status) ? template.status : 'draft');
   const [required, setRequired] = useState<string[]>(template?.required_vars ?? []); const [pattern, setPattern] = useState(template?.file_name_pattern ?? '');
   const [types, setTypes] = useState<ClientType[]>(template ? template.client_types.filter(isClientType) : []);
+  const [kinds, setKinds] = useState<ContractType[]>(template ? template.contract_types.filter(isContractType) : []);
   const [file, setFile] = useState<File | null>(null); const [check, setCheck] = useState<TemplateCheck | null>(null); const [error, setError] = useState(''); const [dragging, setDragging] = useState(false);
   const variables = check?.ok ? check.variables : template?.variables ?? [];
   const mutation = useMutation({ mutationFn: (body: FormData) => save({ data: body }), onSuccess: () => { refresh(); toast.success(template ? 'Шаблон сохранён' : 'Шаблон создан'); onClose(); }, onError: e => setError(friendlyError(e)) });
@@ -68,7 +70,7 @@ function TemplateForm({ template, onClose }: { template: DocumentTemplate | null
     event.preventDefault(); setError('');
     if (check && !check.ok) { setError('Исправьте файл шаблона и загрузите его заново'); setTab('settings'); return; }
     if (status === 'active' && !file && !template?.file_path) { setError('Загрузите файл шаблона, прежде чем делать его активным'); setTab('settings'); return; }
-    const parsed = templateSchema.safeParse({ ...(template ? { id: template.id } : {}), name, description, category, domains, client_types: types, status, required_vars: required.filter(v => variables.includes(v) && !isImageVariable(v)), file_name_pattern: pattern });
+    const parsed = templateSchema.safeParse({ ...(template ? { id: template.id } : {}), name, description, category, domains, client_types: types, contract_types: category === 'Договор' ? kinds : [], status, required_vars: required.filter(v => variables.includes(v) && !isImageVariable(v)), file_name_pattern: pattern });
     if (!parsed.success) { setError(parsed.error.issues.map(issue => issue.message).join('; ')); setTab('settings'); return; }
     const body = new FormData(); body.set('fields', JSON.stringify(parsed.data)); if (file) body.set('file', file); mutation.mutate(body);
   };
@@ -85,6 +87,7 @@ function TemplateForm({ template, onClose }: { template: DocumentTemplate | null
         <label className="form-field">Статус *<select className="field-input" value={status} onChange={e => { if (isStatus(e.target.value)) setStatus(e.target.value); }}>{Object.entries(templateStatusNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         <fieldset className="form-field full template-checks"><legend>Разделы, где доступен шаблон *</legend>{Object.entries(domainNames).map(([value, label]) => <label key={value}><input type="checkbox" checked={isDomain(value) && domains.includes(value)} onChange={() => { if (isDomain(value)) setDomains(toggle(domains, value)); }} />{label}</label>)}</fieldset>
         <fieldset className="form-field full template-checks"><legend>Для каких заказчиков (не отмечено — для любых)</legend>{clientTypes.map(type => <label key={type}><input type="checkbox" checked={types.includes(type)} onChange={() => setTypes(toggle(types, type))} />{type}</label>)}</fieldset>
+        {category === 'Договор' && <fieldset className="form-field full template-checks"><legend>Для каких видов договора (не отмечено — для любых)</legend>{contractTypes.map(type => <label key={type}><input type="checkbox" checked={kinds.includes(type)} onChange={() => setKinds(toggle(kinds, type))} />{type}</label>)}</fieldset>}
         <label className="form-field full">Описание<textarea className="field-input" value={description} onChange={e => setDescription(e.target.value)} maxLength={1000} placeholder="Подсказка менеджеру: когда использовать этот шаблон" /></label>
         <div className="form-field full">Файл шаблона (.docx){!template?.file_path && ' *'}
           <button type="button" className={`template-drop ${dragging ? 'dragging' : ''}`} onClick={() => fileInput.current?.click()} onDragOver={e => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={e => { e.preventDefault(); setDragging(false); void pick(e.dataTransfer.files[0]); }}><Upload size={18} /><strong>{file ? file.name : template?.file_name ? `Сейчас: ${template.file_name}` : 'Перетащите сюда файл либо нажмите на поле'}</strong><span>{file || template?.file_name ? 'Нажмите, чтобы заменить файл' : 'Максимальный размер файла: 20 МБ'}</span></button>
