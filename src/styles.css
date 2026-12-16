@@ -73,6 +73,9 @@
 }
 
 :root {
+  --button-primary: #F0831F;
+  --button-primary-hover: color-mix(in srgb, var(--button-primary) 88%, white);
+  --button-primary-foreground: #FFFFFF;
   --auth-brand: oklch(0.4 0.13 259);
   --auth-brand-foreground: oklch(1 0 0);
   --auth-accent: oklch(0.7170458837 0.1665310391 55.81576684);
@@ -1324,6 +1327,17 @@ textarea.field-input {
   color: var(--foreground);
   font-size: 14px;
 }
+.crm-button {
+  font-weight: 450;
+}
+.crm-button-primary {
+  background: var(--button-primary);
+  border: 1px solid var(--button-primary);
+  color: var(--button-primary-foreground);
+}
+.crm-button-primary:hover:not(:disabled) {
+  background: var(--button-primary-hover);
+}
 .auth-card form > button[type="submit"] {
   align-self: center;
   min-width: 188px;
@@ -1331,16 +1345,17 @@ textarea.field-input {
   height: 50px;
   border-radius: 999px;
   margin-top: 4px;
-  background: var(--auth-accent);
+  background: var(--button-primary);
+  border: 1px solid var(--button-primary);
   color: var(--auth-brand-foreground);
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 450;
   text-transform: uppercase;
   box-shadow: none;
   gap: 24px;
 }
 .auth-card form > button[type="submit"]:hover {
-  background: color-mix(in oklch, var(--auth-accent) 90%, var(--foreground));
+  background: var(--button-primary-hover);
 }
 .auth-card > a,
 .auth-card > button {
