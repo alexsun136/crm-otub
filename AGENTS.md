@@ -53,3 +53,5 @@ use the editor.
 - The contract window keeps its main actions in the header and the document in a scrolling viewer; zoom is a DocumentSheet prop (fit follows the first page), so other document previews can reuse it instead of scaling on their own.
 - Every form date is the DateField component (typed ДД.ММ.ГГГГ, value ГГГГ-ММ-ДД), never a native date input: one look and validation on every device.
 - The documents trigger validates and freezes documents.contract_type; a framework contract stores quantity 0 and total 0, so sums branch on the kind, not the numbers.
+
+- Share ServiceSelection in document forms to keep bulk selection consistent.
