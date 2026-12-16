@@ -11,6 +11,7 @@ import { derivedClientFields } from '@/lib/declension';
 import { changeContact, checkClientDuplicates, saveClient } from '@/lib/crm.functions';
 import type { Client, DuplicateMatch } from '@/lib/crm-types';
 import { useCrm } from './store';
+import { DateField } from './date-field';
 import { useCrmAuth } from './auth';
 
 /** One or several values of the same kind (phones, e-mails) with add and remove controls. */
@@ -86,8 +87,8 @@ export function ClientForm({ id, onClose }: { id?: string; onClose: () => void }
     for (const [key, suggestion] of Object.entries(after)) if (key !== name && ((previous[key] ?? '') === '' || previous[key] === before[key])) next[key] = suggestion;
     return next;
   }); };
-  const field = (name: string, label: string, options: { required?: boolean; full?: boolean; type?: string; digits?: number; maxLength?: number; hint?: string; placeholder?: string } = {}) => <label className={`form-field ${options.full ? 'full' : ''}`}>{label}{options.required ? ' *' : ''}
-    <input className="field-input" name={name} type={options.type ?? 'text'} value={values[name] ?? ''} required={options.required} placeholder={options.placeholder} inputMode={options.digits ? 'numeric' : undefined} maxLength={options.digits ?? options.maxLength ?? 250} onChange={event => update(name, options.digits ? event.target.value.replace(/\D/g, '') : event.target.value)}/>
+  const field = (name: string, label: string, options: { required?: boolean; full?: boolean; type?: string; future?: boolean; digits?: number; maxLength?: number; hint?: string; placeholder?: string } = {}) => <label className={`form-field ${options.full ? 'full' : ''}`}>{label}{options.required ? ' *' : ''}
+    {options.type === 'date' ? <DateField name={name} value={values[name] ?? ''} required={options.required ?? false} future={options.future ?? true} onChange={value => update(name, value)}/> : <input className="field-input" name={name} type={options.type ?? 'text'} value={values[name] ?? ''} required={options.required} placeholder={options.placeholder} inputMode={options.digits ? 'numeric' : undefined} maxLength={options.digits ?? options.maxLength ?? 250} onChange={event => update(name, options.digits ? event.target.value.replace(/\D/g, '') : event.target.value)}/>}
     {options.hint && <small className="field-hint">{options.hint}</small>}</label>;
   const select = (name: string, label: string, options: { value: string; label: string }[], required = false) => <label className="form-field">{label}{required ? ' *' : ''}<select className="field-input" name={name} value={values[name] ?? ''} required={required} onChange={event => update(name, event.target.value)}><option value="">Не выбрано</option>{options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>;
   const address = (name: 'actual_address' | 'postal_address', label: string, key: 'actual' | 'postal') => { const copied = organisation && same[key]; return <div className="form-field full"><span className="address-label"><label htmlFor={`client-${name}`}>{label}</label>{organisation && <label className="same-check"><input type="checkbox" checked={same[key]} onChange={event => setSame(current => ({ ...current, [key]: event.target.checked }))}/>совпадает с юридическим</label>}</span><input id={`client-${name}`} className="field-input" disabled={copied} maxLength={500} value={copied ? values['address'] ?? '' : values[name] ?? ''} onChange={event => update(name, event.target.value)}/></div>; };
@@ -148,9 +149,9 @@ export function ClientForm({ id, onClose }: { id?: string; onClose: () => void }
           {field('passport_series', 'Серия паспорта', { digits: 4, placeholder: '0000' })}
           {field('passport_number', 'Номер паспорта', { digits: 6, placeholder: '000000' })}
           {field('passport_issued_by', 'Кем выдан', { full: true, maxLength: 1000 })}
-          {field('passport_issue_date', 'Дата выдачи', { type: 'date' })}
+          {field('passport_issue_date', 'Дата выдачи', { type: 'date', future: false })}
           {field('passport_department_code', 'Код подразделения', { maxLength: 7, placeholder: '000-000' })}
-          {field('birth_date', 'Дата рождения', { type: 'date' })}
+          {field('birth_date', 'Дата рождения', { type: 'date', future: false })}
         </>)}
         {section('Адреса', <>
           {(organisation || entrepreneur) && field('address', 'Юридический адрес', { full: true })}

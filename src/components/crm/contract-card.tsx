@@ -1,3 +1,4 @@
+import { DateField } from './date-field';
 import { useRef, useState, type FormEvent } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
@@ -69,7 +70,7 @@ function Invoices({ data, documentId, addendumId, tools }: { data: CrmData; docu
     <div className="contract-block-head"><h3>Счета{invoices.length ? ` · ${invoices.length}` : ''}</h3>{!adding && <Button type="button" variant="outline" size="sm" onClick={() => setAdding(true)}><Plus />Добавить счёт</Button>}</div>
     {adding && <form onSubmit={submit} className="contract-inline">{error && <div className="form-error" role="alert">{error}</div>}<div className="form-grid">
       <label className="form-field">Номер счёта *<input className="field-input" value={values.number} onChange={set('number')} required maxLength={80} /></label>
-      <label className="form-field">Дата счёта *<input className="field-input" type="date" value={values.date} onChange={set('date')} required /></label>
+      <label className="form-field">Дата счёта *<DateField value={values.date} onChange={value => setValues(current => ({ ...current, date: value }))} required /></label>
       <label className="form-field">Сумма, ₽ *<input className="field-input" type="number" min={0} step="0.01" value={values.amount} onChange={set('amount')} required /></label>
       <label className="form-field">Комментарий или назначение<input className="field-input" value={values.comment} onChange={set('comment')} maxLength={1000} /></label>
     </div><div className="form-footer"><Button type="button" variant="outline" size="sm" onClick={() => setAdding(false)}>Отмена</Button><Button type="submit" size="sm" disabled={mutation.isPending}>{mutation.isPending && <LoaderCircle className="animate-spin" />}Сохранить счёт</Button></div></form>}
@@ -92,7 +93,7 @@ function AddendumForm({ data, contract, addendum, onClose }: { data: CrmData; co
   const submit = (event: FormEvent) => { event.preventDefault(); event.stopPropagation(); setError(''); const parsed = addendumSchema.safeParse({ ...(addendum ? { id: addendum.id } : {}), document_id: contract.id, date, changes, total: total.trim() === '' ? null : total, template_id: templateId || null }); if (!parsed.success) { setError(parsed.error.issues.map(issue => issue.message).join('; ')); return; } mutation.mutate(parsed.data); };
   return <form onSubmit={submit} className="contract-inline">{error && <div className="form-error" role="alert">{error}</div>}<div className="form-grid">
     <label className="form-field">Номер<input className="field-input" value={addendum ? String(addendum.number) : 'Присвоится автоматически'} disabled /></label>
-    <label className="form-field">Дата соглашения *<input className="field-input" type="date" value={date} onChange={event => setDate(event.target.value)} required /></label>
+    <label className="form-field">Дата соглашения *<DateField value={date} onChange={setDate} required /></label>
     <label className="form-field full">Основание или описание изменений<textarea className="field-input" value={changes} onChange={event => setChanges(event.target.value)} maxLength={5000} /></label>
     <label className="form-field">Новая или дополнительная стоимость, ₽<input className="field-input" type="number" min={0} step="0.01" value={total} onChange={event => setTotal(event.target.value)} /></label>
     <label className="form-field">Шаблон соглашения<select className="field-input" value={templateId} onChange={event => setTemplateId(event.target.value)}><option value="">Без шаблона</option>{templates.map(template => <option key={template.id} value={template.id}>{template.name}{template.status !== 'active' ? ' (не активен)' : ''}</option>)}</select>{templates.length === 0 && <span className="form-notice">Шаблонов дополнительного соглашения пока нет: администратор добавляет их в «Настройки» → «Шаблоны».</span>}</label>

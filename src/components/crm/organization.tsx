@@ -1,3 +1,4 @@
+import { DateField } from './date-field';
 import { useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
@@ -171,8 +172,8 @@ function LicenseForm({ license, first, onClose }: { license: OrganizationLicense
   return <><DialogTitle>{license ? 'Лицензия' : 'Новая лицензия'}</DialogTitle><DialogDescription>Файлы прикрепляются к лицензии после сохранения, значком скрепки в списке.</DialogDescription>
     <form onSubmit={submit}>{error && <div className="form-error" role="alert">{error}</div>}<div className="form-grid">
       <label className="form-field full">Номер лицензии *<input className="field-input" value={v.number} maxLength={250} required onChange={e => setV({ ...v, number: e.target.value })} /></label>
-      <label className="form-field">Дата выдачи или внесения записи<input className="field-input" type="date" value={v.issued_on} onChange={e => setV({ ...v, issued_on: e.target.value })} /></label>
-      <label className="form-field">Срок действия<input className="field-input" type="date" value={v.valid_until} onChange={e => setV({ ...v, valid_until: e.target.value })} /><small className="field-hint">Пусто — бессрочная</small></label>
+      <label className="form-field">Дата выдачи или внесения записи<DateField value={v.issued_on} onChange={value => setV(current => ({ ...current, issued_on: value }))} /></label>
+      <label className="form-field">Срок действия<DateField value={v.valid_until} onChange={value => setV(current => ({ ...current, valid_until: value }))} /><small className="field-hint">Пусто — бессрочная</small></label>
       <label className="form-field full">Лицензирующий орган<input className="field-input" value={v.authority} maxLength={500} onChange={e => setV({ ...v, authority: e.target.value })} /></label>
       <label className="form-field">Статус<select className="field-input" value={status} onChange={e => { if (isLicenseStatus(e.target.value)) setStatus(e.target.value); }}>{licenseStatuses.map(value => <option key={value}>{value}</option>)}</select></label>
       <label className="check-line full"><input type="checkbox" checked={isDefault} onChange={e => setIsDefault(e.target.checked)} />Использовать в документах по умолчанию</label>

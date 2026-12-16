@@ -3047,3 +3047,79 @@ fieldset.form-grid {
     display: none;
   }
 }
+
+/* Date field: typed ДД.ММ.ГГГГ plus the CRM calendar */
+.date-field {
+  position: relative;
+  display: block;
+}
+.date-field .field-input {
+  padding-right: 40px;
+  font-variant-numeric: tabular-nums;
+}
+.date-field-button {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  width: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 0 5px 5px 0;
+  color: var(--foreground);
+  opacity: 0.65;
+}
+.date-field-button:hover,
+.date-field-button:focus-visible,
+.date-field-button[data-state="open"] {
+  opacity: 1;
+  background: var(--accent);
+  outline: none;
+}
+.date-field-button:disabled {
+  opacity: 0.3;
+  pointer-events: none;
+}
+.date-popover {
+  width: min(20rem, calc(100vw - 1.5rem));
+  padding: 0;
+  border-radius: 10px;
+  font-family: var(--font-sans);
+}
+.date-calendar {
+  --cell-size: 2.375rem;
+  padding: 12px 12px 8px;
+  background: transparent;
+}
+.date-calendar button {
+  font-size: 13px;
+}
+.date-calendar .date-today > button:not([data-selected-single="true"]) {
+  box-shadow: inset 0 0 0 1.5px var(--primary);
+  font-weight: 700;
+}
+.date-calendar .date-outside > button:not([data-selected-single="true"]) {
+  opacity: 0.38;
+}
+.date-calendar [data-selected-single="true"] {
+  font-weight: 700;
+}
+.date-popover-footer {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+}
+.date-popover-footer button {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.date-popover-footer button:hover:not(:disabled) {
+  background: var(--accent);
+}
+.date-popover-footer button:disabled {
+  opacity: 0.35;
+}

@@ -1,3 +1,4 @@
+import { DateField } from './date-field';
 import { useState, type FormEvent } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useMutation } from '@tanstack/react-query';
@@ -49,7 +50,7 @@ function RecordForm({ form, onClose }: { form: FormState; onClose: () => void })
     // Templates differ by customer type, so another customer may need another template.
     if(name === 'client_id' && form.kind === 'document' && !fitting(v['kind'] ?? '', v['domain'] ?? '', value).some(t => t.id === v['template_id'])) next['template_id'] = pickTemplate(v['kind'] ?? '', v['domain'] ?? '', value);
     return next; }); };
-  const input = (name: string, label: string, type = 'text', required = false, full = false) => <label className={`form-field ${full ? 'full' : ''}`}>{label}{required ? ' *' : ''}<input className="field-input" name={name} type={type} value={values[name] ?? ''} onChange={e => update(name, e.target.value)} required={required} maxLength={name === 'inn' ? 12 : name === 'phone' ? 40 : 250} min={type === 'number' ? 0 : undefined}/></label>;
+  const input = (name: string, label: string, type = 'text', required = false, full = false) => <label className={`form-field ${full ? 'full' : ''}`}>{label}{required ? ' *' : ''}{type === 'date' ? <DateField name={name} value={values[name] ?? ''} required={required} onChange={value => update(name, value)}/> : <input className="field-input" name={name} type={type} value={values[name] ?? ''} onChange={e => update(name, e.target.value)} required={required} maxLength={name === 'inn' ? 12 : name === 'phone' ? 40 : 250} min={type === 'number' ? 0 : undefined}/>}</label>;
   const select = (name: string, label: string, options: { value: string; label: string }[], required = false) => <label className="form-field">{label}{required ? ' *' : ''}<select className="field-input" name={name} value={values[name] ?? ''} required={required} onChange={e => update(name,e.target.value)}><option value="">Не выбрано</option>{options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>;
   const simpleSelect = (name: string, label: string, options: readonly string[]) => select(name,label,options.map(s=>({value:s,label:s})),true);
   const note = (name: string, label: string) => <label className="form-field full">{label}<textarea className="field-input" value={values[name] ?? ''} onChange={e=>update(name,e.target.value)} maxLength={3000}/></label>;
