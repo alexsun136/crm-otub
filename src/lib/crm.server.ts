@@ -276,6 +276,8 @@ async function documentContext(db: Db, documentId: string) {
   const { readOrganizationSource } = await import('./organization.server');
   const organization = await readOrganizationSource();
   if (doc.data.kind === 'Договор') {
+    // A template may have been re-marked for another contract kind after this contract chose it.
+    if (template.data.contract_types.length && !template.data.contract_types.includes(doc.data.contract_type)) throw new Error('Шаблон не предназначен для этого вида договора. Выберите другой шаблон в карточке договора.');
     const { readContractSource } = await import('./contract.server');
     const source = await readContractSource(db, doc.data, organization);
     return { doc: doc.data, template: template.data, ...contractValues(source), missing: missingContractData(source, template.data.required_vars), what: 'договор', fallback: `Договор ${doc.data.number}`, pattern: defaultFileNames['Договор'] };
