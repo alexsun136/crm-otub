@@ -49,7 +49,7 @@ export function ClientCard({ data, id, open, preview }: { data: CrmData; id: str
     : entrepreneur ? [['ФИО индивидуального предпринимателя', client.person_name], ['Наименование для документов', client.name], ['Наименование для документов в родительном падеже', client.name_genitive], ['Сокращённое наименование', client.short_name], ['ИНН', client.inn], ['ОГРНИП', client.ogrn], ['Сайт', client.website], ['Рабочий телефон', phones], ['Электронная почта', client.email], ...common]
     : [['ФИО', client.name], ['ФИО в родительном падеже', client.name_genitive], ['Телефон', phones], ['Электронная почта', client.email], ...common];
   const sameNote = (same: boolean, value: string) => value ? <>{value}{same && <small className="block text-muted-foreground mt-1">совпадает с юридическим</small>}</> : '';
-  const addresses: Row[] = [...(organisation ? [['Юридический адрес', client.address] as Row] : []), ['Фактический адрес', sameNote(client.actual_same, client.actual_address)], ['Почтовый адрес', sameNote(client.postal_same, client.postal_address)]];
+  const addresses: Row[] = [...((organisation || entrepreneur) ? [['Юридический адрес', client.address] as Row] : []), ['Фактический адрес', sameNote(client.actual_same, client.actual_address)], ['Почтовый адрес', sameNote(client.postal_same, client.postal_address)]];
   const requisites: Row[] = [...(organisation ? [['КПП', client.kpp], ['ОГРН', client.ogrn]] as Row[] : []), ['Расчётный счёт', client.account], ['БИК', client.bik], ['Наименование банка', client.bank], ['Корреспондентский счёт', client.correspondent_account]];
   const personContact = contacts.some(({ contact }) => contact.person_client_id === id);
   const Icon = organisation ? Building2 : entrepreneur ? Briefcase : User;

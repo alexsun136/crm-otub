@@ -74,6 +74,13 @@ describe('client cards', () => {
     expect(clientSchema.safeParse({ ...base, type: 'Индивидуальный предприниматель', person_name: 'Иванов Дмитрий Сергеевич', name: 'Индивидуальный предприниматель Иванов Дмитрий Сергеевич', inn: '770123456789', ogrn: '304770000000001' }).success).toBe(true);
     expect(clientSchema.safeParse({ ...base, type: 'Физическое лицо', name: '' }).success).toBe(false);
   });
+  it('keeps an entrepreneur legal address when creating and editing, and allows it to be empty', () => {
+    const base = { employee_id: '11111111-1111-4111-8111-111111111111', status: 'Новый', type: 'Индивидуальный предприниматель', person_name: 'Иванов Дмитрий Сергеевич', name: 'ИП Иванов Дмитрий Сергеевич' };
+    const address = 'г. Москва, ул. Лесная, д. 10';
+    expect(clientSchema.parse({ ...base, address })).toMatchObject({ address });
+    expect(clientSchema.parse({ ...base, id: '22222222-2222-4222-8222-222222222222', address })).toMatchObject({ address });
+    expect(clientSchema.parse(base)).toMatchObject({ address: '' });
+  });
   it('suggests the genitive case for names and positions', () => {
     expect(genitiveName('Иванов Дмитрий Сергеевич')).toBe('Иванова Дмитрия Сергеевича');
     expect(genitiveName('Соловьёва Анна Петровна')).toBe('Соловьёвой Анны Петровны');

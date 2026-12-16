@@ -145,7 +145,7 @@ export function ClientForm({ id, onClose }: { id?: string; onClose: () => void }
           {field('email', 'Электронная почта', { type: 'email' })}
         </>)}
         {section('Адреса', <>
-          {organisation && field('address', 'Юридический адрес', { full: true })}
+          {(organisation || entrepreneur) && field('address', 'Юридический адрес', { full: true })}
           {address('actual_address', 'Фактический адрес', 'actual')}
           {address('postal_address', 'Почтовый адрес', 'postal')}
         </>)}

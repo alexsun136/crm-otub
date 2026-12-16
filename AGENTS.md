@@ -39,6 +39,7 @@ use the editor.
 - Persist document positions as JSON on the document and recompute totals in a database trigger; positions share their parent document's lifecycle and access rules.
 - Use a single root auth subscriber and CRM query provider; identity transitions invalidate the router and cache without refetching protected data on sign-out.
 - Keep the shared CRM shell, forms and section views outside route files; leaf routes own their metadata and render the appropriate view.
+- Use clients.address for the legal address of both organisations and entrepreneurs in validation, forms and cards, so the saved value follows the same document substitution path.
 - Store the app logo as a data URL in the single-row app_settings table, changed only by admins via a server function; public storage buckets are blocked in this workspace.
 - Service catalog: two-level directions (parent_id) → services, characteristics as JSON; document positions copy service fields, so catalog edits never change issued documents. A direction's training flag (inherited from its parent) decides the card kind in the database trigger, so hours and issued documents cannot be forged.
 - Keep a person as one contacts row linked to clients through client_contacts (position, primary mark and link status live on the link); a contact made from a person-client mirrors that client's name, phones and e-mail via a database trigger, so shared data cannot drift between cards.
