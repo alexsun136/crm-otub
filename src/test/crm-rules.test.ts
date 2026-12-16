@@ -74,6 +74,14 @@ describe('client cards', () => {
     expect(clientSchema.safeParse({ ...base, type: 'Индивидуальный предприниматель', person_name: 'Иванов Дмитрий Сергеевич', name: 'Индивидуальный предприниматель Иванов Дмитрий Сергеевич', inn: '770123456789', ogrn: '304770000000001' }).success).toBe(true);
     expect(clientSchema.safeParse({ ...base, type: 'Физическое лицо', name: '' }).success).toBe(false);
   });
+  it('keeps optional passport details, birth date and registration address of an individual', () => {
+    const base = { employee_id: '11111111-1111-4111-8111-111111111111', status: 'Новый', type: 'Физическое лицо', name: 'Иванов Дмитрий Сергеевич' };
+    const passport = { passport_series: '4511', passport_number: '123456', passport_issued_by: 'Отделом УФМС России по Московской области', passport_issue_date: '2020-05-15', passport_department_code: '500-123', birth_date: '1990-04-12', actual_address: 'г. Москва, ул. Лесная, д. 10' };
+    expect(clientSchema.parse({ ...base, ...passport })).toMatchObject(passport);
+    expect(clientSchema.parse(base)).toMatchObject({ passport_series: '', passport_number: '', passport_issue_date: null, birth_date: null });
+    expect(clientSchema.safeParse({ ...base, passport_series: '12' }).success).toBe(false);
+    expect(clientSchema.safeParse({ ...base, passport_department_code: '500123' }).success).toBe(false);
+  });
   it('keeps an entrepreneur legal address when creating and editing, and allows it to be empty', () => {
     const base = { employee_id: '11111111-1111-4111-8111-111111111111', status: 'Новый', type: 'Индивидуальный предприниматель', person_name: 'Иванов Дмитрий Сергеевич', name: 'ИП Иванов Дмитрий Сергеевич' };
     const address = 'г. Москва, ул. Лесная, д. 10';

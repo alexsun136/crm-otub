@@ -27,7 +27,7 @@ export function ListInput({ label, values, onChange, kind, disabled = false }: {
   </div>;
 }
 
-const textFields = ['employee_id', 'status', 'source', 'comment', 'name', 'short_name', 'name_genitive', 'person_name', 'inn', 'email', 'general_director', 'director_genitive', 'director_position', 'director_position_genitive', 'acts_on_basis', 'website', 'poa_number', 'poa_date', 'poa_valid_until', 'address', 'actual_address', 'postal_address', 'kpp', 'ogrn', 'account', 'bik', 'bank', 'correspondent_account'] as const;
+const textFields = ['employee_id', 'status', 'source', 'comment', 'name', 'short_name', 'name_genitive', 'person_name', 'inn', 'email', 'general_director', 'director_genitive', 'director_position', 'director_position_genitive', 'acts_on_basis', 'website', 'poa_number', 'poa_date', 'poa_valid_until', 'passport_series', 'passport_number', 'passport_issued_by', 'passport_issue_date', 'passport_department_code', 'birth_date', 'address', 'actual_address', 'postal_address', 'kpp', 'ogrn', 'account', 'bik', 'bank', 'correspondent_account'] as const;
 const typeHints: Record<ClientType, string> = { 'Организация': 'Юридическое лицо', 'Индивидуальный предприниматель': 'ИП', 'Физическое лицо': 'Частный клиент' };
 type PersonDraft = { key: string; contact_id?: string; name: string; phone: string; email: string; position: string; status: string };
 const personSection = 'Контактное лицо';
@@ -50,7 +50,7 @@ export function ClientForm({ id, onClose }: { id?: string; onClose: () => void }
   const [phones, setPhones] = useState<string[]>(() => existing?.phones ?? []);
   const [same, setSame] = useState(() => ({ actual: existing?.actual_same ?? false, postal: existing?.postal_same ?? false }));
   // A new card starts with only the main part open; an existing one also opens the parts that already hold data.
-  const [folds, setFolds] = useState<Record<string, boolean>>(() => ({ 'Основная информация': true, 'Адреса': Boolean(existing && (existing.address || existing.actual_address || existing.postal_address)), 'Реквизиты': Boolean(existing && (existing.kpp || existing.account || existing.bik || existing.bank || existing.correspondent_account)) }));
+  const [folds, setFolds] = useState<Record<string, boolean>>(() => ({ 'Основная информация': true, 'Паспортные данные': Boolean(existing && (existing.passport_series || existing.passport_number || existing.passport_issued_by || existing.passport_issue_date || existing.passport_department_code || existing.birth_date)), 'Адреса': Boolean(existing && (existing.address || existing.actual_address || existing.postal_address)), 'Реквизиты': Boolean(existing && (existing.kpp || existing.account || existing.bik || existing.bank || existing.correspondent_account)) }));
   const [people, setPeople] = useState<PersonDraft[]>([]); const [picking, setPicking] = useState(false); const [personSearch, setPersonSearch] = useState('');
   const [error, setError] = useState(''); const [duplicates, setDuplicates] = useState<DuplicateMatch[]>([]); const [confirmed, setConfirmed] = useState(false);
   const mutation = useMutation({
@@ -86,8 +86,8 @@ export function ClientForm({ id, onClose }: { id?: string; onClose: () => void }
     for (const [key, suggestion] of Object.entries(after)) if (key !== name && ((previous[key] ?? '') === '' || previous[key] === before[key])) next[key] = suggestion;
     return next;
   }); };
-  const field = (name: string, label: string, options: { required?: boolean; full?: boolean; type?: string; digits?: number; hint?: string; placeholder?: string } = {}) => <label className={`form-field ${options.full ? 'full' : ''}`}>{label}{options.required ? ' *' : ''}
-    <input className="field-input" name={name} type={options.type ?? 'text'} value={values[name] ?? ''} required={options.required} placeholder={options.placeholder} inputMode={options.digits ? 'numeric' : undefined} maxLength={options.digits ?? 250} onChange={event => update(name, options.digits ? event.target.value.replace(/\D/g, '') : event.target.value)}/>
+  const field = (name: string, label: string, options: { required?: boolean; full?: boolean; type?: string; digits?: number; maxLength?: number; hint?: string; placeholder?: string } = {}) => <label className={`form-field ${options.full ? 'full' : ''}`}>{label}{options.required ? ' *' : ''}
+    <input className="field-input" name={name} type={options.type ?? 'text'} value={values[name] ?? ''} required={options.required} placeholder={options.placeholder} inputMode={options.digits ? 'numeric' : undefined} maxLength={options.digits ?? options.maxLength ?? 250} onChange={event => update(name, options.digits ? event.target.value.replace(/\D/g, '') : event.target.value)}/>
     {options.hint && <small className="field-hint">{options.hint}</small>}</label>;
   const select = (name: string, label: string, options: { value: string; label: string }[], required = false) => <label className="form-field">{label}{required ? ' *' : ''}<select className="field-input" name={name} value={values[name] ?? ''} required={required} onChange={event => update(name, event.target.value)}><option value="">Не выбрано</option>{options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>;
   const address = (name: 'actual_address' | 'postal_address', label: string, key: 'actual' | 'postal') => { const copied = organisation && same[key]; return <div className="form-field full"><span className="address-label"><label htmlFor={`client-${name}`}>{label}</label>{organisation && <label className="same-check"><input type="checkbox" checked={same[key]} onChange={event => setSame(current => ({ ...current, [key]: event.target.checked }))}/>совпадает с юридическим</label>}</span><input id={`client-${name}`} className="field-input" disabled={copied} maxLength={500} value={copied ? values['address'] ?? '' : values[name] ?? ''} onChange={event => update(name, event.target.value)}/></div>; };
@@ -101,7 +101,7 @@ export function ClientForm({ id, onClose }: { id?: string; onClose: () => void }
     const parsed = clientSchema.safeParse({ ...Object.fromEntries(textFields.map(name => [name, ''])), ...values, type, phones: phones.map(phone => phone.trim()).filter(Boolean), actual_same: same.actual, postal_same: same.postal, ...(id ? { id } : {}) });
     const persons = id ? [] : people.map(({ key: _key, ...person }) => clientContactDraftSchema.safeParse(person));
     const issues = [...(parsed.success ? [] : parsed.error.issues), ...persons.flatMap(person => person.success ? [] : person.error.issues)];
-    if (!parsed.success || issues.length) { setFolds({ 'Основная информация': true, 'Адреса': true, 'Реквизиты': true, [personSection]: true }); setError([...new Set(issues.map(issue => issue.message))].join('; ')); return; }
+    if (!parsed.success || issues.length) { setFolds({ 'Основная информация': true, 'Паспортные данные': true, 'Адреса': true, 'Реквизиты': true, [personSection]: true }); setError([...new Set(issues.map(issue => issue.message))].join('; ')); return; }
     mutation.mutate({ input: parsed.data, persons: persons.flatMap(person => person.success ? [person.data] : []) });
   };
   return <><DialogTitle>{id ? 'Редактирование контрагента' : 'Новый контрагент'}</DialogTitle><DialogDescription>Выберите тип контрагента — от него зависит набор полей</DialogDescription>
@@ -144,9 +144,17 @@ export function ClientForm({ id, onClose }: { id?: string; onClose: () => void }
           <ListInput label="Телефон" kind="phone" values={phones} onChange={next => { setPhones(next); resetWarning(); }}/>
           {field('email', 'Электронная почта', { type: 'email' })}
         </>)}
+        {!organisation && !entrepreneur && section('Паспортные данные', <>
+          {field('passport_series', 'Серия паспорта', { digits: 4, placeholder: '0000' })}
+          {field('passport_number', 'Номер паспорта', { digits: 6, placeholder: '000000' })}
+          {field('passport_issued_by', 'Кем выдан', { full: true, maxLength: 1000 })}
+          {field('passport_issue_date', 'Дата выдачи', { type: 'date' })}
+          {field('passport_department_code', 'Код подразделения', { maxLength: 7, placeholder: '000-000' })}
+          {field('birth_date', 'Дата рождения', { type: 'date' })}
+        </>)}
         {section('Адреса', <>
           {(organisation || entrepreneur) && field('address', 'Юридический адрес', { full: true })}
-          {address('actual_address', 'Фактический адрес', 'actual')}
+          {address('actual_address', organisation || entrepreneur ? 'Фактический адрес' : 'Адрес регистрации', 'actual')}
           {address('postal_address', 'Почтовый адрес', 'postal')}
         </>)}
         {type !== 'Физическое лицо' && section('Реквизиты', <>

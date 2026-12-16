@@ -66,6 +66,10 @@ describe('данные коммерческого предложения', () =>
     expect(values['org.name']).toBe('ООО «Ромашка»'); expect(values['kp.date']).toBe('08.12.2026'); expect(values['kp.srok']).toBe('60 календарных дней');
     expect(validityText(1)).toBe('1 календарный день'); expect(validityText(32)).toBe('32 календарных дня');
   });
+  it('подставляет паспортные данные физического лица и в шаблон КП', () => {
+    const { values } = proposalValues({ ...source, client: { name: 'Сидоров Пётр Ильич', short_name: 'Сидоров П.И.', inn: '', type: 'Физическое лицо', passport_series: '4511', passport_number: '123456', passport_issued_by: 'Отделом УФМС России', passport_issue_date: '2020-05-15', passport_department_code: '500-123', birth_date: '1990-04-12', actual_address: 'г. Москва, ул. Лесная, д. 10' } });
+    expect(values).toMatchObject({ 'customer.passport_series': '4511', 'customer.passport_number': '123456', 'customer.passport_issue_date': '15.05.2020', 'customer.birth_date': '12.04.1990', 'customer.registration_address': 'г. Москва, ул. Лесная, д. 10' });
+  });
   it('перечисляет недостающие данные понятным текстом', () => {
     const broken: ProposalSource = { ...source, contact: null, manager: { ...source.manager!, phone: '' }, lines: [source.lines[0]!, { ...source.lines[1]!, quantity: 0 }] };
     const missing = missingProposalData(broken, ['cont.fio', 'poz.kolichestvo', 'manager.tel']);

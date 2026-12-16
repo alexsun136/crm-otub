@@ -8,7 +8,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 const source: ContractSource = {
   number: '3-2026/УЦ', date: '2026-12-14', vat: 'НДС не облагается', paymentTerms: '100% предоплата', comment: '',
   lines: [{ name: 'Охрана труда', doc: 'Удостоверение', hours: 40, quantity: 3, price: 2200, unit: 'Человек' }, { name: 'Пожарная безопасность', hours: 16, quantity: 2, price: 1500.5, unit: 'Человек' }],
-  client: { type: 'Организация', name: 'Общество с ограниченной ответственностью «Ромашка»', short_name: 'ООО «Ромашка»', person_name: '', name_genitive: 'Общества с ограниченной ответственностью «Ромашка»', inn: '5003136305', kpp: '500301001', ogrn: '1195027022717', address: 'г. Видное, ул. Школьная, д. 1', actual_address: '', postal_address: '', bank: 'ПАО Сбербанк', account: '40702810000000000001', correspondent_account: '30101810400000000225', bik: '044525225', phones: ['+7 (900) 000-00-00'], email: 'info@example.ru', general_director: 'Иванов Иван Иванович', director_genitive: 'Иванова Ивана Ивановича', director_position: 'Генеральный директор', director_position_genitive: 'Генерального директора', acts_on_basis: 'Устава', poa_number: '', poa_date: null },
+  client: { type: 'Организация', name: 'Общество с ограниченной ответственностью «Ромашка»', short_name: 'ООО «Ромашка»', person_name: '', name_genitive: 'Общества с ограниченной ответственностью «Ромашка»', inn: '5003136305', kpp: '500301001', ogrn: '1195027022717', address: 'г. Видное, ул. Школьная, д. 1', actual_address: '', postal_address: '', bank: 'ПАО Сбербанк', account: '40702810000000000001', correspondent_account: '30101810400000000225', bik: '044525225', phones: ['+7 (900) 000-00-00'], email: 'info@example.ru', general_director: 'Иванов Иван Иванович', director_genitive: 'Иванова Ивана Ивановича', director_position: 'Генеральный директор', director_position_genitive: 'Генерального директора', acts_on_basis: 'Устава', poa_number: '', poa_date: null, passport_series: '', passport_number: '', passport_issued_by: '', passport_issue_date: null, passport_department_code: '', birth_date: null },
   contact: { name: 'Петрова Анна Сергеевна', phone: '+7 (900) 111-11-11', email: 'petrova@example.ru', position: 'Специалист по охране труда' },
   manager: { name: 'Кулаков Павел Андреевич', job_title: 'Ведущий менеджер', phone: '+7 (499) 500-38-60', email: 'sale@example.ru' },
   proposal: { number: 'КП-2026/0004', date: '2026-12-08' },
@@ -78,6 +78,16 @@ describe('переменные договора', () => {
     expect(person['signer.full_name']).toBe('Сидоров Пётр Ильич');
     expect(person['signer.full_name_genitive']).toBe('Сидорова Петра Ильича');
     expect(person['signer.short_name']).toBe('П. И. Сидоров');
+  });
+  it('подставляет паспортные данные, дату рождения и адрес регистрации физического лица', () => {
+    const personSource: ContractSource = { ...source, client: { ...source.client!, type: 'Физическое лицо', name: 'Сидоров Пётр Ильич', passport_series: '4511', passport_number: '123456', passport_issued_by: 'Отделом УФМС России по Московской области', passport_issue_date: '2020-05-15', passport_department_code: '500-123', birth_date: '1990-04-12', actual_address: 'г. Москва, ул. Лесная, д. 10' } };
+    const filled = contractValues(personSource);
+    expect(filled.values).toMatchObject({ 'customer.passport_series': '4511', 'customer.passport_number': '123456', 'customer.passport_issued_by': 'Отделом УФМС России по Московской области', 'customer.passport_issue_date': '15.05.2020', 'customer.passport_department_code': '500-123', 'customer.birth_date': '12.04.1990', 'customer.registration_address': 'г. Москва, ул. Лесная, д. 10' });
+    const xml = '<w:document><w:body><w:p><w:r><w:t>Паспорт {{customer.passport_series}} {{customer.passport_number}}, выдан {{customer.passport_issued_by}} {{customer.passport_issue_date}}, код {{customer.passport_department_code}}; дата рождения {{customer.birth_date}}; адрес {{customer.registration_address}}</w:t></w:r></w:p></w:body></w:document>';
+    const file = zipSync({ 'word/document.xml': strToU8(xml) });
+    expect(inspectTemplate(file)).toMatchObject({ ok: true, unknown: [] });
+    const result = strFromU8(unzipSync(fillDocx(file, filled.values, filled.rows))['word/document.xml']!);
+    expect(result).toContain('Паспорт 4511 123456, выдан Отделом УФМС России по Московской области 15.05.2020, код 500-123; дата рождения 12.04.1990; адрес г. Москва, ул. Лесная, д. 10');
   });
   it('не оставляет в тексте переменные других документов', () => {
     expect(values['agreement.number']).toBe('');

@@ -142,6 +142,7 @@ export type Database = {
           address: string
           bank: string
           bik: string
+          birth_date: string | null
           comment: string
           contact_name: string
           correspondent_account: string
@@ -162,6 +163,11 @@ export type Database = {
           number: number
           ogrn: string
           owner_id: string | null
+          passport_department_code: string
+          passport_issue_date: string | null
+          passport_issued_by: string
+          passport_number: string
+          passport_series: string
           person_name: string
           phone: string
           phones: string[]
@@ -186,6 +192,7 @@ export type Database = {
           address?: string
           bank?: string
           bik?: string
+          birth_date?: string | null
           comment?: string
           contact_name?: string
           correspondent_account?: string
@@ -206,6 +213,11 @@ export type Database = {
           number?: never
           ogrn?: string
           owner_id?: string | null
+          passport_department_code?: string
+          passport_issue_date?: string | null
+          passport_issued_by?: string
+          passport_number?: string
+          passport_series?: string
           person_name?: string
           phone?: string
           phones?: string[]
@@ -229,6 +241,7 @@ export type Database = {
           address?: string
           bank?: string
           bik?: string
+          birth_date?: string | null
           comment?: string
           contact_name?: string
           correspondent_account?: string
@@ -249,6 +262,11 @@ export type Database = {
           number?: never
           ogrn?: string
           owner_id?: string | null
+          passport_department_code?: string
+          passport_issue_date?: string | null
+          passport_issued_by?: string
+          passport_number?: string
+          passport_series?: string
           person_name?: string
           phone?: string
           phones?: string[]

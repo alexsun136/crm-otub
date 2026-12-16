@@ -19,7 +19,7 @@ export function templateFits(template: { status: string; category: string; domai
 }
 
 export type ContractLine = { name: string; doc?: string | undefined; hours: number; quantity: number; price: number; unit?: string | undefined };
-export type ContractClient = { type: string; name: string; short_name: string; person_name: string; name_genitive: string; inn: string; kpp: string; ogrn: string; address: string; actual_address: string; postal_address: string; bank: string; account: string; correspondent_account: string; bik: string; phones: string[]; email: string; general_director: string; director_genitive: string; director_position: string; director_position_genitive: string; acts_on_basis: string; poa_number: string; poa_date: string | null };
+export type ContractClient = { type: string; name: string; short_name: string; person_name: string; name_genitive: string; inn: string; kpp: string; ogrn: string; address: string; actual_address: string; postal_address: string; bank: string; account: string; correspondent_account: string; bik: string; phones: string[]; email: string; general_director: string; director_genitive: string; director_position: string; director_position_genitive: string; acts_on_basis: string; poa_number: string; poa_date: string | null; passport_series: string; passport_number: string; passport_issued_by: string; passport_issue_date: string | null; passport_department_code: string; birth_date: string | null };
 export type ContractSource = {
   number: string; date: string; vat: string; paymentTerms: string; comment: string; lines: ContractLine[];
   client: ContractClient | null;
@@ -50,6 +50,10 @@ export function contractValues(source: ContractSource): { values: Record<string,
       'customer.legal_address': c?.address ?? '', 'customer.postal_address': c?.postal_address || c?.address || '', 'customer.address': c?.address || c?.actual_address || c?.postal_address || '',
       'customer.bank_name': c?.bank ?? '', 'customer.bank_account': c?.account ?? '', 'customer.bank_corr_account': c?.correspondent_account ?? '', 'customer.bank_bik': c?.bik ?? '',
       'customer.person_name': person, 'customer.phone': c?.phones[0] ?? '', 'customer.email': c?.email ?? '',
+      'customer.passport_series': c?.type === 'Физическое лицо' ? c.passport_series : '', 'customer.passport_number': c?.type === 'Физическое лицо' ? c.passport_number : '',
+      'customer.passport_issued_by': c?.type === 'Физическое лицо' ? c.passport_issued_by : '', 'customer.passport_issue_date': c?.type === 'Физическое лицо' ? ruDate(c.passport_issue_date) : '',
+      'customer.passport_department_code': c?.type === 'Физическое лицо' ? c.passport_department_code : '', 'customer.birth_date': c?.type === 'Физическое лицо' ? ruDate(c.birth_date) : '',
+      'customer.registration_address': c?.type === 'Физическое лицо' ? c.actual_address : '',
       'contact.full_name': source.contact?.name ?? '', 'contact.position': source.contact?.position ?? '', 'contact.phone': source.contact?.phone ?? '', 'contact.email': source.contact?.email ?? '',
       // For a person or an entrepreneur the signer is the customer personally.
       'signer.full_name': c?.general_director || person, 'signer.full_name_genitive': c?.director_genitive || (person ? c?.name_genitive || person : ''), 'signer.position': c?.director_position ?? '', 'signer.position_genitive': c?.director_position_genitive ?? '',

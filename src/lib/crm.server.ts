@@ -281,7 +281,7 @@ async function documentContext(db: Db, documentId: string) {
     return { doc: doc.data, template: template.data, ...contractValues(source), missing: missingContractData(source, template.data.required_vars), what: 'договор', fallback: `Договор ${doc.data.number}`, pattern: defaultFileNames['Договор'] };
   }
   const [client, employee, link] = await Promise.all([
-    db.from('clients').select('name,short_name,inn').eq('id', doc.data.client_id).maybeSingle(),
+    db.from('clients').select('type,name,short_name,inn,actual_address,passport_series,passport_number,passport_issued_by,passport_issue_date,passport_department_code,birth_date').eq('id', doc.data.client_id).maybeSingle(),
     db.from('employees').select('name,job_title,phone,email').eq('id', doc.data.employee_id).maybeSingle(),
     doc.data.contact_id ? db.from('client_contacts').select('position').eq('client_id', doc.data.client_id).eq('contact_id', doc.data.contact_id).maybeSingle() : null,
   ]);

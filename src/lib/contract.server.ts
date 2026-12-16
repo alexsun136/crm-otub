@@ -11,7 +11,7 @@ import { missingMessage } from './proposal';
 type DocumentRow = Database['public']['Tables']['documents']['Row'];
 export async function readContractSource(db: Db, doc: DocumentRow, organization: OrganizationSource | null): Promise<ContractSource> {
   const [client, employee, link, contact, proposal] = await Promise.all([
-    db.from('clients').select('type,name,short_name,person_name,name_genitive,inn,kpp,ogrn,address,actual_address,postal_address,bank,account,correspondent_account,bik,phones,email,general_director,director_genitive,director_position,director_position_genitive,acts_on_basis,poa_number,poa_date').eq('id', doc.client_id).maybeSingle(),
+    db.from('clients').select('type,name,short_name,person_name,name_genitive,inn,kpp,ogrn,address,actual_address,postal_address,bank,account,correspondent_account,bik,phones,email,general_director,director_genitive,director_position,director_position_genitive,acts_on_basis,poa_number,poa_date,passport_series,passport_number,passport_issued_by,passport_issue_date,passport_department_code,birth_date').eq('id', doc.client_id).maybeSingle(),
     db.from('employees').select('name,job_title,phone,email').eq('id', doc.employee_id).maybeSingle(),
     doc.contact_id ? db.from('client_contacts').select('position').eq('client_id', doc.client_id).eq('contact_id', doc.contact_id).maybeSingle() : null,
     doc.contact_id ? db.from('contacts').select('name,phone,email').eq('id', doc.contact_id).maybeSingle() : null,

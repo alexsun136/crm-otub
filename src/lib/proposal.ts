@@ -8,13 +8,14 @@ export const defaultFileName = '{{kp.number}} {{org.name}}';
 export type ProposalLine = { name: string; doc?: string | undefined; hours: number; quantity: number; price: number; unit?: string | undefined };
 export type ProposalSource = {
   number: string; date: string; validDays: number; vat: string; extra: string; lines: ProposalLine[];
-  client: { name: string; short_name: string; inn: string } | null;
+  client: { name: string; short_name: string; inn: string; type?: string; actual_address?: string; passport_series?: string; passport_number?: string; passport_issued_by?: string; passport_issue_date?: string | null; passport_department_code?: string; birth_date?: string | null } | null;
   contact: { name: string; phone: string; email: string; position: string } | null;
   manager: { name: string; job_title: string; phone: string; email: string } | null;
   /** Our own organisation card; absent in previews of data that has none. */
   organization?: OrganizationSource | null;
 };
 export const amount = (value: number) => new Intl.NumberFormat('ru-RU', { minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 2 }).format(value).replace(/[\u00a0\u202f]/g, ' ');
+const ruDate = (value: string | null | undefined) => { const [y, m, d] = (value ?? '').split('-'); return y && m && d ? `${d}.${m}.${y}` : value ?? ''; };
 export function plural(count: number, one: string, few: string, many: string) { const n = Math.abs(count) % 100; const d = n % 10; return n > 10 && n < 20 ? many : d === 1 ? one : d >= 2 && d <= 4 ? few : many; }
 export const validityText = (days: number) => `${days} ${plural(days, 'календарный день', 'календарных дня', 'календарных дней')}`;
 export const lineSum = (line: { quantity: number; price: number }) => Math.round(line.quantity * line.price * 100) / 100;
@@ -27,6 +28,13 @@ export function proposalValues(source: ProposalSource): { values: Record<string,
       'cont.fio': source.contact?.name ?? '', 'cont.dolzhnost': source.contact?.position ?? '', 'cont.tel': source.contact?.phone ?? '', 'cont.email': source.contact?.email ?? '',
       'kp.number': source.number, 'kp.date': y && m && d ? `${d}.${m}.${y}` : source.date, 'kp.srok': validityText(source.validDays), 'kp.itogo': amount(total), 'kp.nds': source.vat, 'kp.dop': source.extra,
       'manager.fio': source.manager?.name ?? '', 'manager.dolzhnost': source.manager?.job_title ?? '', 'manager.tel': source.manager?.phone ?? '', 'manager.email': source.manager?.email ?? '',
+      'customer.passport_series': source.client?.type === 'Физическое лицо' ? source.client.passport_series ?? '' : '',
+      'customer.passport_number': source.client?.type === 'Физическое лицо' ? source.client.passport_number ?? '' : '',
+      'customer.passport_issued_by': source.client?.type === 'Физическое лицо' ? source.client.passport_issued_by ?? '' : '',
+      'customer.passport_issue_date': source.client?.type === 'Физическое лицо' ? ruDate(source.client.passport_issue_date) : '',
+      'customer.passport_department_code': source.client?.type === 'Физическое лицо' ? source.client.passport_department_code ?? '' : '',
+      'customer.birth_date': source.client?.type === 'Физическое лицо' ? ruDate(source.client.birth_date) : '',
+      'customer.registration_address': source.client?.type === 'Физическое лицо' ? source.client.actual_address ?? '' : '',
     },
     rows: source.lines.map((line, index) => ({ 'poz.number': String(index + 1), 'poz.name': line.name, 'poz.doc': line.doc ?? '', 'poz.chas': line.hours ? String(line.hours) : '', 'poz.ed': line.unit ?? '', 'poz.cena': amount(line.price), 'poz.kolichestvo': String(line.quantity), 'poz.summa': amount(lineSum(line)) })),
   };

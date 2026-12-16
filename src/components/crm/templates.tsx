@@ -22,7 +22,7 @@ const isStatus = (value: string): value is Status => value in templateStatusName
 const isCategory = (value: string): value is Category => value in templateCategoryNames;
 const isDomain = (value: string): value is Domain => value in domainNames;
 // Optional by nature: a manager may leave the extra text empty, and a recipient contact is not in every template.
-const optionalByDefault = new Set(['kp.dop', 'contract.comment', 'signer.power_of_attorney', 'customer.kpp', 'customer.postal_address', 'customer.phone', 'customer.email', 'agreement.total', 'agreement.total_words', 'kp.number', 'kp.date']);
+const optionalByDefault = new Set(['kp.dop', 'contract.comment', 'signer.power_of_attorney', 'customer.kpp', 'customer.postal_address', 'customer.phone', 'customer.email', 'customer.passport_series', 'customer.passport_number', 'customer.passport_issued_by', 'customer.passport_issue_date', 'customer.passport_department_code', 'customer.birth_date', 'customer.registration_address', 'agreement.total', 'agreement.total_words', 'kp.number', 'kp.date']);
 const isClientType = (value: string): value is ClientType => clientTypes.some(type => type === value);
 
 export function TemplateSettings({ data }: { data: CrmData }) {
