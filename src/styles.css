@@ -78,20 +78,20 @@
   --auth-accent: oklch(0.7170458837 0.1665310391 55.81576684);
   --auth-card: oklch(1 0 0);
   --radius: 0.5rem;
-  --background: oklch(0.976 0.004 210);
-  --foreground: oklch(0.245 0.043 250);
+  --background: #F4F6F9;
+  --foreground: #000000;
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.129 0.042 264.695);
+  --card-foreground: #000000;
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.129 0.042 264.695);
+  --popover-foreground: #000000;
   --primary: oklch(0.68 0.153 166);
   --primary-foreground: oklch(0.984 0.003 247.858);
   --secondary: oklch(0.968 0.007 247.896);
-  --secondary-foreground: oklch(0.208 0.042 265.755);
+  --secondary-foreground: #000000;
   --muted: oklch(0.968 0.007 247.896);
-  --muted-foreground: oklch(0.61 0.029 244);
+  --muted-foreground: #000000;
   --accent: oklch(0.96 0.031 167);
-  --accent-foreground: oklch(0.208 0.042 265.755);
+  --accent-foreground: #000000;
   --destructive: oklch(0.577 0.245 27.325);
   --destructive-foreground: oklch(0.984 0.003 247.858);
   --border: oklch(0.927 0.012 225);
@@ -277,7 +277,7 @@ p {
 }
 .nav-item.active {
   background: var(--accent);
-  color: var(--primary);
+  color: var(--foreground);
   font-weight: 800;
 }
 .nav-item b {
@@ -299,7 +299,7 @@ p {
   display: flex;
   align-items: flex-start;
   gap: 9px;
-  color: var(--primary);
+  color: var(--foreground);
 }
 .secure-note strong {
   display: block;
@@ -496,7 +496,7 @@ p {
   gap: 7px;
 }
 .demo-banner a {
-  color: var(--primary);
+  color: var(--foreground);
   font-weight: 700;
   display: flex;
   align-items: center;
@@ -598,7 +598,7 @@ p {
   display: flex;
   align-items: center;
   gap: 7px;
-  color: var(--primary);
+  color: var(--foreground);
   font-size: 10px;
   font-weight: 700;
   white-space: nowrap;
@@ -615,18 +615,18 @@ p {
   height: 36px;
   border-radius: 7px;
   background: var(--accent);
-  color: var(--primary);
+  color: var(--foreground);
   display: grid;
   place-items: center;
   flex-shrink: 0;
 }
 .entity-icon.info {
   background: color-mix(in oklch, var(--info) 10%, var(--card));
-  color: var(--info);
+  color: var(--foreground);
 }
 .entity-icon.blue {
   background: color-mix(in oklch, var(--brand-blue) 9%, var(--card));
-  color: var(--brand-blue);
+  color: var(--foreground);
 }
 .row-description {
   flex: 1;
@@ -663,16 +663,16 @@ p {
   font-size: 9px;
   border-radius: 4px;
   background: var(--accent);
-  color: var(--primary);
+  color: var(--foreground);
   font-weight: 600;
 }
 .status-badge.info {
   background: color-mix(in oklch, var(--info) 12%, var(--card));
-  color: var(--info);
+  color: var(--foreground);
 }
 .status-badge.warning {
   background: color-mix(in oklch, var(--warning) 12%, var(--card));
-  color: var(--warning);
+  color: var(--foreground);
 }
 .status-badge.neutral {
   background: var(--muted);
@@ -680,7 +680,7 @@ p {
 }
 .status-badge.blue {
   background: color-mix(in oklch, var(--brand-blue) 10%, var(--card));
-  color: var(--brand-blue);
+  color: var(--foreground);
 }
 .task-row {
   display: flex;
@@ -698,7 +698,7 @@ p {
   flex-shrink: 0;
   margin-top: 2px;
   background: var(--card);
-  color: var(--primary);
+  color: var(--foreground);
 }
 .task-check.done {
   background: var(--accent);
@@ -715,7 +715,7 @@ p {
   gap: 10px;
   border-top: 1px solid var(--border);
   padding: 15px 23px;
-  color: var(--warning);
+  color: var(--foreground);
   font-size: 10px;
   background: color-mix(in oklch, var(--warning) 4%, var(--card));
 }
@@ -868,7 +868,7 @@ textarea.field-input {
   width: 25px;
   height: 25px;
   background: var(--accent);
-  color: var(--primary);
+  color: var(--foreground);
   border-radius: 50%;
   display: inline-grid;
   place-items: center;
@@ -895,7 +895,7 @@ textarea.field-input {
 }
 .empty-state svg {
   margin: 0 auto 15px;
-  color: var(--primary);
+  color: var(--foreground);
 }
 .empty-state strong {
   display: block;
@@ -921,7 +921,7 @@ textarea.field-input {
   border-bottom: 2px solid transparent;
 }
 .tabs-bar button.selected {
-  color: var(--primary);
+  color: var(--foreground);
   border-color: var(--primary);
   background: transparent;
 }
@@ -1029,7 +1029,7 @@ textarea.field-input {
   width: 48px;
   font-size: 18px;
   background: var(--accent);
-  color: var(--primary);
+  color: var(--foreground);
   margin-bottom: 16px;
 }
 .employee-card h3 {
@@ -1173,7 +1173,7 @@ textarea.field-input {
   padding: 12px;
   border-radius: 6px;
   background: color-mix(in oklch, var(--destructive) 8%, var(--card));
-  color: var(--destructive);
+  color: var(--foreground);
   margin-bottom: 15px;
   font-size: 11px;
 }
@@ -1187,7 +1187,7 @@ textarea.field-input {
 .duplicate-warning a {
   display: block;
   margin: 9px 0;
-  color: var(--primary);
+  color: var(--foreground);
 }
 .document-lines {
   grid-column: 1/-1;
@@ -1343,7 +1343,7 @@ textarea.field-input {
 }
 .auth-link {
   align-self: flex-start;
-  color: var(--auth-brand);
+  color: var(--foreground);
   font-size: 11px;
 }
 .auth-link:hover {
@@ -1501,7 +1501,7 @@ textarea.field-input {
 }
 .direction-item.selected {
   background: var(--accent);
-  color: var(--primary);
+  color: var(--foreground);
 }
 .direction-card {
   border: 1px solid var(--border);
@@ -1555,7 +1555,7 @@ td.service-name {
   color: var(--foreground);
 }
 .service-name button:hover {
-  color: var(--primary);
+  color: var(--foreground);
 }
 .check-list {
   display: grid;
@@ -1649,7 +1649,7 @@ fieldset.form-grid {
   box-shadow: 0 0 0 1px var(--primary);
 }
 .type-switch button.selected strong {
-  color: var(--primary);
+  color: var(--foreground);
 }
 .list-field .list-row {
   display: grid;
@@ -1667,7 +1667,7 @@ fieldset.form-grid {
   align-self: flex-start;
   font-size: 11px;
   font-weight: 600;
-  color: var(--primary);
+  color: var(--foreground);
 }
 .list-add:hover {
   text-decoration: underline;
@@ -1678,7 +1678,7 @@ fieldset.form-grid {
   color: var(--muted-foreground);
 }
 .field-hint.error {
-  color: var(--destructive);
+  color: var(--foreground);
 }
 .field-input[aria-invalid="true"] {
   border-color: var(--destructive);
@@ -1734,7 +1734,7 @@ fieldset.form-grid {
   margin-top: 6px;
 }
 .duplicate-row a {
-  color: var(--primary);
+  color: var(--foreground);
   font-weight: 600;
 }
 .duplicate-row em {
@@ -1814,7 +1814,7 @@ fieldset.form-grid {
   padding: 18px 0;
 }
 .link-button {
-  color: var(--primary);
+  color: var(--foreground);
   font-weight: 700;
   font-size: 11px;
   text-align: left;
@@ -2557,7 +2557,7 @@ fieldset.form-grid {
   cursor: pointer;
 }
 .variable-pick:hover {
-  color: var(--primary);
+  color: var(--foreground);
 }
 .line-doc {
   grid-column: 1/-1;
@@ -2911,7 +2911,7 @@ fieldset.form-grid {
 }
 .viewer-bar button[aria-pressed="true"] {
   background: var(--accent);
-  color: var(--primary);
+  color: var(--foreground);
 }
 .viewer-mode {
   flex: 1;
@@ -2975,7 +2975,7 @@ fieldset.form-grid {
   padding: 10px 12px;
   border-radius: 6px;
   background: var(--accent);
-  color: var(--primary);
+  color: var(--foreground);
   font-size: 11px;
   line-height: 1.5;
 }
