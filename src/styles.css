@@ -371,6 +371,12 @@ p {
   min-width: 0;
   display: flex;
   flex-direction: column;
+  background: var(--background);
+}
+/* Text utilities must not restore colored copy in the CRM workspace. */
+.crm-main :is(.text-primary, .text-warning, .text-destructive),
+[role="dialog"] :is(.text-primary, .text-warning, .text-destructive) {
+  color: var(--foreground);
 }
 .crm-header {
   height: 72px;
