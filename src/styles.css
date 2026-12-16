@@ -160,7 +160,7 @@
 }
 
 @theme inline {
-  --font-sans: "Onest", Arial, sans-serif;
+  --font-sans: "Montserrat", "Helvetica Neue", "Helvetica", "Arial", sans-serif;
   --color-positive: var(--positive);
   --color-info: var(--info);
   --color-warning: var(--warning);
