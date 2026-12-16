@@ -89,6 +89,10 @@ describe('переменные договора', () => {
     const result = strFromU8(unzipSync(fillDocx(file, filled.values, filled.rows))['word/document.xml']!);
     expect(result).toContain('Паспорт 4511 123456, выдан Отделом УФМС России по Московской области 15.05.2020, код 500-123; дата рождения 12.04.1990; адрес г. Москва, ул. Лесная, д. 10');
   });
+  it('не подставляет паспортные данные организации или ИП, даже если пришли старые значения', () => {
+    const filled = contractValues({ ...source, client: { ...source.client!, passport_series: '4511', passport_number: '123456', birth_date: '1990-04-12', actual_address: 'Старый адрес' } }).values;
+    expect(filled).toMatchObject({ 'customer.passport_series': '', 'customer.passport_number': '', 'customer.birth_date': '', 'customer.registration_address': '' });
+  });
   it('не оставляет в тексте переменные других документов', () => {
     expect(values['agreement.number']).toBe('');
     expect(values['kp.srok']).toBe('');

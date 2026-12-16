@@ -190,6 +190,13 @@
       "when": 1797411535666,
       "tag": "0026_individual_passport_details",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797411782647,
+      "tag": "0027_clear_passport_for_non_individuals",
+      "breakpoints": true
     }
   ]
 }
