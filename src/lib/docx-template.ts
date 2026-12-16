@@ -178,7 +178,14 @@ export function fillXml(xml: string, values: Record<string, string>, rows: Recor
   let out = xml;
   for (const row of tableRows(xml).reverse()) {
     const source = xml.slice(row.start, row.end); if (!findVariables(source).some(isRowVariable)) continue;
-    out = out.slice(0, row.start) + rows.map(r => fillText(source, { values: r, only: isRowVariable })).join('') + out.slice(row.end);
+    out = out.slice(0, row.start) + rows.map(r => {
+      let filled = fillText(source, { values: r, only: isRowVariable });
+      if (r['__direction'] === 'true') {
+        filled = filled.replace(/<w:shd\b[^>]*\/>/g, '').replace(/<w:tcPr>/g, '<w:tcPr><w:shd w:fill="FFF2CC"/>');
+        filled = filled.replace(/<w:rPr>/g, '<w:rPr><w:b/>').replace(/<w:r>(?!<w:rPr>)/g, '<w:r><w:rPr><w:b/></w:rPr>');
+      }
+      return filled;
+    }).join('') + out.slice(row.end);
   }
   return fillText(out, { values, hideEmpty: true, raw });
 }

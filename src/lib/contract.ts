@@ -4,6 +4,7 @@ import { isImageVariable, isRowVariable, templateVariables, variableLabel } from
 import { rublesInWords } from './money-words';
 import { organizationValues, type OrganizationSource } from './organization';
 import { amount, lineSum } from './proposal';
+import { frameworkGroups, type DirectionLine } from './framework-groups';
 
 export const templateCategories = ['Предложение', 'Договор', 'Допсоглашение'] as const;
 export type TemplateCategory = (typeof templateCategories)[number];
@@ -32,7 +33,7 @@ export function templateFits(template: { status: string; category: string; domai
     && (need.category !== 'Договор' || !template.contract_types?.length || !need.contractType || template.contract_types.includes(need.contractType));
 }
 
-export type ContractLine = { name: string; doc?: string | undefined; hours: number; quantity: number; price: number; unit?: string | undefined };
+export type ContractLine = DirectionLine & { name: string; doc?: string | undefined; hours: number; quantity: number; price: number; unit?: string | undefined };
 export type ContractClient = { type: string; name: string; short_name: string; person_name: string; name_genitive: string; inn: string; kpp: string; ogrn: string; address: string; actual_address: string; postal_address: string; bank: string; account: string; correspondent_account: string; bik: string; phones: string[]; email: string; general_director: string; director_genitive: string; director_position: string; director_position_genitive: string; acts_on_basis: string; poa_number: string; poa_date: string | null; passport_series: string; passport_number: string; passport_issued_by: string; passport_issue_date: string | null; passport_department_code: string; birth_date: string | null };
 export type ContractSource = {
   number: string; date: string; vat: string; paymentTerms: string; comment: string; lines: ContractLine[];
@@ -79,7 +80,10 @@ export function contractValues(source: ContractSource): { values: Record<string,
       'cont.fio': source.contact?.name ?? '', 'cont.dolzhnost': source.contact?.position ?? '', 'cont.tel': source.contact?.phone ?? '', 'cont.email': source.contact?.email ?? '',
       'manager.fio': source.manager?.name ?? '', 'manager.dolzhnost': source.manager?.job_title ?? '', 'manager.tel': source.manager?.phone ?? '', 'manager.email': source.manager?.email ?? '',
     },
-    rows: source.lines.map((line, index) => ({ 'poz.number': String(index + 1), 'poz.name': line.name, 'poz.doc': line.doc ?? '', 'poz.chas': line.hours ? String(line.hours) : '', 'poz.ed': line.unit ?? '', 'poz.cena': amount(line.price), 'poz.kolichestvo': framework ? '' : String(line.quantity), 'poz.summa': framework ? '' : amount(lineSum(line)) })),
+    rows: framework ? frameworkGroups(source.lines).flatMap((group, index) => [
+      { '__direction': 'true', 'poz.number': String(index + 1), 'poz.name': `${group.name}:`, 'poz.doc': '', 'poz.chas': '', 'poz.ed': '', 'poz.cena': '', 'poz.kolichestvo': '', 'poz.summa': '' },
+      ...group.lines.map((line, position) => ({ 'poz.number': `${index + 1}.${position + 1}`, 'poz.name': line.name, 'poz.doc': line.doc ?? '', 'poz.chas': line.hours ? String(line.hours) : '', 'poz.ed': line.unit ?? '', 'poz.cena': amount(line.price), 'poz.kolichestvo': '', 'poz.summa': '' })),
+    ]) : source.lines.map((line, index) => ({ 'poz.number': String(index + 1), 'poz.name': line.name, 'poz.doc': line.doc ?? '', 'poz.chas': line.hours ? String(line.hours) : '', 'poz.ed': line.unit ?? '', 'poz.cena': amount(line.price), 'poz.kolichestvo': String(line.quantity), 'poz.summa': amount(lineSum(line)) })),
   };
 }
 export type AddendumSource = { number: number; date: string; changes: string; total: number | null };
@@ -97,13 +101,14 @@ export function missingContractData(source: ContractSource, required: string[], 
   const framework = source.contractType === frameworkType;
   if (!source.lines.length && !framework) add('хотя бы одна услуга');
   source.lines.forEach((line, index) => {
+    if (framework && !line.direction_id) add(`направление в позиции № ${index + 1} (кнопка «Изменить»)`);
     if (!line.name.trim()) add(`наименование в позиции № ${index + 1}`);
     if (!framework && (!Number.isInteger(line.quantity) || line.quantity < 1)) add(`количество в позиции № ${index + 1}`);
     if (!Number.isFinite(line.price) || line.price < 0) add(`цена в позиции № ${index + 1}`);
   });
   for (const key of required) {
     if (isImageVariable(key)) continue;
-    if (isRowVariable(key)) { if (key !== 'poz.name' && key !== 'poz.kolichestvo' && key !== 'poz.cena' && !(framework && key === 'poz.summa')) filled.rows.forEach((row, index) => { if (!(row[key] ?? '').trim()) add(`${lower(variableLabel(key))} в позиции № ${index + 1}`); }); }
+    if (isRowVariable(key)) { if (key !== 'poz.name' && key !== 'poz.kolichestvo' && key !== 'poz.cena' && !(framework && key === 'poz.summa')) filled.rows.filter(row => row['__direction'] !== 'true').forEach((row, index) => { if (!(row[key] ?? '').trim()) add(`${lower(variableLabel(key))} в позиции № ${index + 1}`); }); }
     else if (framework && (key === 'contract.total' || key === 'contract.total_words')) continue;
     else if (!(filled.values[key] ?? '').trim()) add(missingNames[key] ?? lower(variableLabel(key)));
   }

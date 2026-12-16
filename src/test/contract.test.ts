@@ -162,7 +162,7 @@ describe('вид договора', () => {
     expect(filled.values['contract.type']).toBe('Рамочный');
     expect(filled.values['contract.total']).toBe('');
     expect(filled.values['contract.total_words']).toBe('');
-    expect(filled.rows[0]).toMatchObject({ 'poz.name': 'Охрана труда', 'poz.cena': '2 200', 'poz.kolichestvo': '', 'poz.summa': '' });
+    expect(filled.rows[1]).toMatchObject({ 'poz.name': 'Охрана труда', 'poz.cena': '2 200', 'poz.kolichestvo': '', 'poz.summa': '' });
   });
   it('рамочный договор формируется без услуг и без суммы, с фиксированной стоимостью — нет', () => {
     expect(missingContractData({ ...source, contractType: 'Рамочный', lines: [] }, ['contract.total', 'contract.total_words'])).toEqual([]);

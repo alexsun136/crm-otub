@@ -15,17 +15,17 @@ describe('bulk document service selection', () => {
     expect(lines[59]?.name).toBe('Услуга 59');
   });
   it('uses quantity one in proposals and fixed-price contracts', () => {
-    expect(appendServices([], [service('1')], false)[0]).toEqual(serviceLine(service('1')));
+    expect(appendServices([], [service('1')], false)[0]).toEqual({ ...serviceLine(service('1')), service_id:'1', service_order:2147483647 });
   });
   it('does not repeat existing services or overwrite locally edited price and quantity', () => {
     const original = { ...serviceLine(service('1')), price: 3100, quantity: 12 };
     expect([...addedServiceIds([service('1'), service('2')], [original])]).toEqual(['1']);
-    expect(appendServices([original], [service('1'), service('2'), service('2')], false)).toEqual([original, serviceLine(service('2'))]);
+    expect(appendServices([original], [service('1'), service('2'), service('2')], false)).toEqual([original, { ...serviceLine(service('2')), service_id:'2', service_order:2147483647 }]);
   });
   it('replaces the empty initial position and retains manually entered services', () => {
     const blank = { ...serviceLine(service('0')), name: '' };
     const manual = { ...serviceLine(service('9')), name: 'Разовая услуга' };
-    expect(appendServices([blank, manual], [service('1')], true)).toEqual([manual, { ...serviceLine(service('1')), quantity: 0 }]);
+    expect(appendServices([blank, manual], [service('1')], true)).toEqual([manual, { ...serviceLine(service('1')), quantity: 0, service_id:'1', service_order:2147483647 }]);
   });
   it('excludes archived services and services in archived subdirections from a selected branch', () => {
     const directions = [{ id: 'root', parent_id: null, status: 'active' }, { id: 'child', parent_id: 'root', status: 'active' }, { id: 'closed', parent_id: 'root', status: 'archived' }];
