@@ -112,6 +112,10 @@ export function compareDocuments(a: { number: string; date: string }, b: { numbe
   if (left && right) return right.year - left.year || right.sequence - left.sequence || a.number.localeCompare(b.number, 'ru');
   return b.date.localeCompare(a.date) || b.number.localeCompare(a.number, 'ru', { numeric: true });
 }
+/** Proposals are newest-created first, independent of their editable date and last update. */
+export function compareProposalsCreated(a: { created_at: string; number: string; date: string }, b: { created_at: string; number: string; date: string }) {
+  return Date.parse(b.created_at) - Date.parse(a.created_at) || compareDocuments(a, b);
+}
 export const todayDate = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Moscow' });
 export const pageHead = (title: string) => ({ meta: [{ title: `${title} · Управление Безопасности` }, { name: 'description', content: `${title} — CRM учебного центра «Управление Безопасности».` }, { property: 'og:title', content: `${title} · Управление Безопасности` }, { property: 'og:description', content: `Рабочее пространство учебного центра: ${title.toLowerCase()}.` }, { property: 'og:type', content: 'website' }, { name: 'twitter:card', content: 'summary_large_image' }] });
 export const roleNames = { admin: 'Администратор', leader: 'Руководитель', manager: 'Менеджер' } as const;

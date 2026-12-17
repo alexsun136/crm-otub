@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clientContactDraftSchema, fullDate, shortDate, compareDocuments, mainContactLink, canAccess, directoryValues, directoryValueByBehavior, isOverdue, proposalTotal, lineSchema } from '@/lib/crm-rules';
+import { clientContactDraftSchema, fullDate, shortDate, compareDocuments, compareProposalsCreated, mainContactLink, canAccess, directoryValues, directoryValueByBehavior, isOverdue, proposalTotal, lineSchema } from '@/lib/crm-rules';
 describe('CRM rules', () => {
   it('calculates each position by listeners and price, not hours', () => { expect(proposalTotal([{ quantity: 12, price: 2500 }, { quantity: 3, price: 1500 }])).toBe(34500); });
   it('managers only access owned records', () => { expect(canAccess('other', 'me', 'manager')).toBe(false); expect(canAccess('me', 'me', 'manager')).toBe(true); });
@@ -133,6 +133,14 @@ describe('client cards', () => {
   });
   it('fills the entrepreneur names for documents from the full name', () => {
     expect(derivedClientFields('Индивидуальный предприниматель', { person_name: 'Иванов Дмитрий Сергеевич' })).toEqual({ name: 'Индивидуальный предприниматель Иванов Дмитрий Сергеевич', name_genitive: 'Индивидуального предпринимателя Иванова Дмитрия Сергеевича', short_name: 'ИП Иванов Д.С.' });
+  });
+  it('puts later-created proposals first regardless of number, document date or last edit', () => {
+    const proposals = [
+      { number: 'КП-2026/0010', date: '2026-12-17', created_at: '2026-12-17T08:00:00Z', updated_at: '2026-12-18T10:00:00Z' },
+      { number: 'КП-2026/0009', date: '2026-12-15', created_at: '2026-12-17T09:00:00Z', updated_at: '2026-12-17T09:00:00Z' },
+      { number: 'КП-2026/0008', date: '2026-12-14', created_at: '2026-12-17T12:30:00+03:00', updated_at: '2026-12-17T09:30:00Z' },
+    ];
+    expect(proposals.sort(compareProposalsCreated).map(proposal => proposal.number)).toEqual(['КП-2026/0008', 'КП-2026/0009', 'КП-2026/0010']);
   });
 });
 
