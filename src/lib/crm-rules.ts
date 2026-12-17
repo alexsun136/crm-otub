@@ -95,9 +95,23 @@ export function duplicateClients<T extends { inn: string; kpp: string; ogrn: str
   });
 }
 export const money = (value: number) => new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 }).format(value);
-export const shortDate = (value: string) => new Date(value).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
 /** Date as дд.мм.гггг in Moscow time, the same on the server and in every browser. */
 export const fullDate = (value: string) => new Date(value).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Moscow' });
+/** Every formerly abbreviated date uses the same full numeric format. */
+export const shortDate = fullDate;
+/** Number and year of the two document numbering schemes, for newest-first lists. */
+function documentNumberOrder(number: string) {
+  const contract = /^(\d+)-(\d{4})(?:\/|$)/.exec(number.trim());
+  if (contract) return { year: Number(contract[2]), sequence: Number(contract[1]) };
+  const proposal = /^КП-(\d{4})\/(\d+)(?:\D|$)/.exec(number.trim());
+  return proposal ? { year: Number(proposal[1]), sequence: Number(proposal[2]) } : null;
+}
+/** Higher document numbers come first; an unusual number falls back to its date and natural text order. */
+export function compareDocuments(a: { number: string; date: string }, b: { number: string; date: string }) {
+  const left = documentNumberOrder(a.number); const right = documentNumberOrder(b.number);
+  if (left && right) return right.year - left.year || right.sequence - left.sequence || a.number.localeCompare(b.number, 'ru');
+  return b.date.localeCompare(a.date) || b.number.localeCompare(a.number, 'ru', { numeric: true });
+}
 export const todayDate = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Moscow' });
 export const pageHead = (title: string) => ({ meta: [{ title: `${title} · Управление Безопасности` }, { name: 'description', content: `${title} — CRM учебного центра «Управление Безопасности».` }, { property: 'og:title', content: `${title} · Управление Безопасности` }, { property: 'og:description', content: `Рабочее пространство учебного центра: ${title.toLowerCase()}.` }, { property: 'og:type', content: 'website' }, { name: 'twitter:card', content: 'summary_large_image' }] });
 export const roleNames = { admin: 'Администратор', leader: 'Руководитель', manager: 'Менеджер' } as const;

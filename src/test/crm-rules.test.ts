@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clientContactDraftSchema, fullDate, mainContactLink, canAccess, directoryValues, directoryValueByBehavior, isOverdue, proposalTotal, lineSchema } from '@/lib/crm-rules';
+import { clientContactDraftSchema, fullDate, shortDate, compareDocuments, mainContactLink, canAccess, directoryValues, directoryValueByBehavior, isOverdue, proposalTotal, lineSchema } from '@/lib/crm-rules';
 describe('CRM rules', () => {
   it('calculates each position by listeners and price, not hours', () => { expect(proposalTotal([{ quantity: 12, price: 2500 }, { quantity: 3, price: 1500 }])).toBe(34500); });
   it('managers only access owned records', () => { expect(canAccess('other', 'me', 'manager')).toBe(false); expect(canAccess('me', 'me', 'manager')).toBe(true); });
@@ -115,9 +115,21 @@ describe('client cards', () => {
     expect(mainContactLink([link('fired', false, 'Уволен')], 'a')).toBeUndefined();
     expect(mainContactLink([link('other', true, 'Действует', 'b')], 'a')).toBeUndefined();
   });
-  it('shows the creation date as дд.мм.гггг in Moscow time', () => {
+  it('shows every full or formerly abbreviated date as дд.мм.гггг in Moscow time', () => {
     expect(fullDate('2026-12-08T08:45:00Z')).toBe('08.12.2026');
     expect(fullDate('2026-03-04T22:30:00Z')).toBe('05.03.2026');
+    expect(shortDate('2026-12-16')).toBe('16.12.2026');
+  });
+  it('sorts contracts and proposals by descending year and numeric sequence, not last update', () => {
+    const documents = [
+      { number: '6-2026/УЦ', date: '2026-12-16' },
+      { number: '10-2026/УЦ', date: '2026-12-01' },
+      { number: '7-2026/УЦ', date: '2026-12-17' },
+      { number: '1-2027/УЦ', date: '2027-01-10' },
+    ];
+    expect(documents.sort(compareDocuments).map(document => document.number)).toEqual(['1-2027/УЦ', '10-2026/УЦ', '7-2026/УЦ', '6-2026/УЦ']);
+    const proposals = [{ number: 'КП-2026/0009', date: '2026-12-16' }, { number: 'КП-2026/0010', date: '2026-12-15' }];
+    expect(proposals.sort(compareDocuments).map(document => document.number)).toEqual(['КП-2026/0010', 'КП-2026/0009']);
   });
   it('fills the entrepreneur names for documents from the full name', () => {
     expect(derivedClientFields('Индивидуальный предприниматель', { person_name: 'Иванов Дмитрий Сергеевич' })).toEqual({ name: 'Индивидуальный предприниматель Иванов Дмитрий Сергеевич', name_genitive: 'Индивидуального предпринимателя Иванова Дмитрия Сергеевича', short_name: 'ИП Иванов Д.С.' });
