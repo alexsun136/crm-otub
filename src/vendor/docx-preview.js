@@ -1793,7 +1793,6 @@ class DocumentParser {
     }
     parseParagraph(node) {
         var result = { type: DomType.Paragraph, children: [] };
-        result.crmClause = node.getAttribute('data-crm-clause');
         for (let el of globalXmlParser.elements(node)) {
             switch (el.localName) {
                 case "pPr":
@@ -3610,7 +3609,6 @@ section.${c}>footer { z-index: 1; }
     }
     renderParagraph(elem) {
         var result = this.toHTML(elem, ns.html, "p");
-        if (elem.crmClause) result.setAttribute('data-crm-clause', elem.crmClause);
         const style = this.findStyle(elem.styleName);
         elem.tabs ?? (elem.tabs = style?.paragraphProps?.tabs);
         const numbering = elem.numbering ?? style?.paragraphProps?.numbering;

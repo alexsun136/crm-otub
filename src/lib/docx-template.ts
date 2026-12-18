@@ -1,7 +1,6 @@
 // Fills a Word (.docx) template: {{variables}} in text, and one table row repeated per position ({{poz.*}}).
 // Pure and dependency-light (fflate only) so the browser can check a template and the server can fill it with the same code.
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
-import { applyClauseEditsXml, type ClauseEdits } from './contract-text';
 
 export type TemplateVariable = { key: string; label: string; group: string; row?: boolean; image?: boolean };
 export const templateVariables: TemplateVariable[] = [
@@ -240,12 +239,12 @@ function pictureXml(relId: string, name: string, widthMm: number, size: { width:
 }
 const imageRelation = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image';
 /** Fills the template. `images` are put in place of picture variables; without them those variables leave nothing behind. */
-export function fillDocx(file: Uint8Array, values: Record<string, string>, rows: Record<string, string>[], images: TemplateImage[] = [], clauses?: { edits: ClauseEdits; annotate?: boolean }): Uint8Array {
+export function fillDocx(file: Uint8Array, values: Record<string, string>, rows: Record<string, string>[], images: TemplateImage[] = []): Uint8Array {
   const parts = unzipSync(file); let pictureId = 970000; let stored = false;
   const blank = Object.fromEntries(imageVariables.map(key => [key, '']));
   for (const name of Object.keys(parts)) {
     const part = parts[name]; if (!part || !isBodyPart(name)) continue;
-    const xml = name === 'word/document.xml' && clauses ? applyClauseEditsXml(strFromU8(part), clauses.edits, clauses.annotate) : strFromU8(part); const present = findVariables(xml); const raw: Record<string, string> = {}; const relations: string[] = [];
+    const xml = strFromU8(part); const present = findVariables(xml); const raw: Record<string, string> = {}; const relations: string[] = [];
     images.forEach((image, index) => {
       const size = pngSize(image.data); if (!size || !present.includes(image.key)) return;
       const media = `crm-picture-${index + 1}.png`; parts[`word/media/${media}`] = new Uint8Array(image.data); stored = true;

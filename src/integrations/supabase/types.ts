@@ -793,7 +793,6 @@ export type Database = {
           client_id: string
           comment: string
           contact_id: string | null
-          contract_text: NonNullable<Json>
           contract_type: string
           created_at: string
           date: string
@@ -810,7 +809,6 @@ export type Database = {
           proposal_id: string | null
           status: string
           template_id: string | null
-          text_revision: number
           total: number
           updated_at: string
           valid_days: number
@@ -821,7 +819,6 @@ export type Database = {
           client_id: string
           comment?: string
           contact_id?: string | null
-          contract_text?: NonNullable<Json>
           contract_type?: string
           created_at?: string
           date?: string
@@ -838,7 +835,6 @@ export type Database = {
           proposal_id?: string | null
           status?: string
           template_id?: string | null
-          text_revision?: number
           total?: number
           updated_at?: string
           valid_days?: number
@@ -848,7 +844,6 @@ export type Database = {
           client_id?: string
           comment?: string
           contact_id?: string | null
-          contract_text?: NonNullable<Json>
           contract_type?: string
           created_at?: string
           date?: string
@@ -865,7 +860,6 @@ export type Database = {
           proposal_id?: string | null
           status?: string
           template_id?: string | null
-          text_revision?: number
           total?: number
           updated_at?: string
           valid_days?: number

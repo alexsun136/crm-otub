@@ -3,10 +3,6 @@ import { z } from 'zod';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
 import { addendumSchema, invoiceSchema } from './contract';
 import { contractFileLink, deleteAddendum, deleteContractFile, deleteInvoice, generateAddendum, saveAddendum, saveInvoice, storeContractFile } from './contract.server';
-import { clauseEditsSchema } from './contract-text';
-import { saveContractText } from './contract-text.server';
-
-export const saveContractClauses = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ documentId: z.uuid(), templateId: z.uuid(), templateVersion: z.number().int(), revision: z.number().int().nonnegative(), stamp: z.string(), edits: clauseEditsSchema }).parse(input)).handler(({ data, context }) => saveContractText(context.supabase, data));
 
 export const saveContractAddendum = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => addendumSchema.parse(input)).handler(({ data, context }) => saveAddendum(context.supabase, context.userId, data));
 export const saveContractInvoice = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => invoiceSchema.parse(input)).handler(({ data, context }) => saveInvoice(context.supabase, context.userId, data));
