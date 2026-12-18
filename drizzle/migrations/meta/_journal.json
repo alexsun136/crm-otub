@@ -211,6 +211,13 @@
       "when": 1797425163325,
       "tag": "0029_framework_service_directions",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1797618728884,
+      "tag": "0030_contract_clause_edits",
+      "breakpoints": true
     }
   ]
 }

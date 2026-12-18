@@ -2902,6 +2902,12 @@ fieldset.form-grid {
 .contract-work.wide {
   grid-template-columns: minmax(0, 1fr);
 }
+.contract-text-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px;
+  background: var(--card); border-bottom: 1px solid var(--border); flex-shrink: 0;
+}
+.contract-text-bar span, .contract-text-bar p { font-size: 12px; }
+.contract-text-bar p { flex-basis: 100%; margin: 0; }
 .contract-viewer {
   display: flex;
   flex-direction: column;
