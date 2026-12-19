@@ -1,0 +1,2 @@
+ALTER TABLE public.contract_files DROP CONSTRAINT contract_files_kind_check;
+ALTER TABLE public.contract_files ADD CONSTRAINT contract_files_kind_check CHECK (kind IN ('scan', 'edited', 'invoice', 'act', 'other'));

@@ -1,7 +1,7 @@
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
-import { addendumSchema, invoiceSchema } from './contract';
+import { addendumSchema, contractFileKinds, invoiceSchema } from './contract';
 import { contractFileLink, deleteAddendum, deleteContractFile, deleteInvoice, generateAddendum, saveAddendum, saveInvoice, storeContractFile } from './contract.server';
 
 export const saveContractAddendum = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => addendumSchema.parse(input)).handler(({ data, context }) => saveAddendum(context.supabase, context.userId, data));
@@ -24,5 +24,5 @@ export const uploadContractFile = createServerFn({ method: 'POST' }).middleware(
   const file = input.get('file'); const optional = (name: string) => { const value = input.get(name); return value ? z.uuid().parse(value) : null; };
   if (!(file instanceof File) || file.size === 0) throw new Error('Выберите файл');
   if (file.size > maxFileSize) throw new Error('Файл больше 20 МБ');
-  return { documentId: z.uuid().parse(input.get('document_id')), addendumId: optional('addendum_id'), invoiceId: optional('invoice_id'), kind: z.enum(['scan', 'edited', 'invoice', 'other']).parse(input.get('kind') ?? 'other'), file };
+  return { documentId: z.uuid().parse(input.get('document_id')), addendumId: optional('addendum_id'), invoiceId: optional('invoice_id'), kind: z.enum(contractFileKinds).parse(input.get('kind') ?? 'other'), file };
 }).handler(({ data, context }) => storeContractFile(context.supabase, context.userId, data));

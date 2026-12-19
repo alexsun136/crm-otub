@@ -124,7 +124,7 @@ function Addenda({ data, contract, tools, allowed }: { data: CrmData; contract: 
   </div>;
 }
 
-const tabs = [['contract', 'Договор'], ['files', 'Файлы и сканы'], ['invoices', 'Счета'], ['addenda', 'Доп. соглашения']] as const;
+const tabs = [['contract', 'Договор'], ['files', 'Файлы и сканы'], ['invoices', 'Бухгалтерия'], ['addenda', 'Доп. соглашения']] as const;
 /** The contract card: its data and Word file, uploaded scans, invoices and supplementary agreements. */
 export function ContractCard({ id, onClose, open }: { id: string; onClose: () => void; open: (state: FormState) => void }) {
   const { data } = useCrm(); const tools = useContractTools(); const change = useStateChange(); const [tab, setTab] = useState<(typeof tabs)[number][0]>('contract'); const [kind, setKind] = useState<ContractFileKind>('scan'); const [facsimile, setFacsimile] = useState(false); const [preview, setPreview] = useState(false);
@@ -136,7 +136,8 @@ export function ContractCard({ id, onClose, open }: { id: string; onClose: () =>
   // Our own organisation card is closed to managers, so its variables are checked by the server when the file is built.
   const unfit = !!template && template.contract_types.length > 0 && !template.contract_types.includes(contract.contract_type);
   const missing = unfit ? ['шаблон, подходящий для этого вида договора (кнопка «Изменить»)'] : template ? missingContractData({ number: contract.number, date: contract.date, vat: contract.vat_text, paymentTerms: contract.payment_terms, comment: contract.comment, contractType: contract.contract_type, lines, client: client ?? null, contact: person ? { name: person.name, phone: person.phone, email: person.email, position: link?.position ?? '' } : null, manager: employee ?? null, proposal: proposal ? { number: proposal.number, date: proposal.date } : null }, template.required_vars.filter(key => !key.startsWith('uc.'))) : [];
-  const count = { contract: 0, files: data.contractFiles.filter(file => file.document_id === id && !file.addendum_id && !file.invoice_id).length, invoices: data.invoices.filter(invoice => invoice.document_id === id && !invoice.addendum_id).length, addenda: data.addenda.filter(addendum => addendum.document_id === id).length };
+  const acts = data.contractFiles.filter(file => file.document_id === id && !file.addendum_id && !file.invoice_id && file.kind === 'act');
+  const count = { contract: 0, files: data.contractFiles.filter(file => file.document_id === id && !file.addendum_id && !file.invoice_id && file.kind !== 'act').length, invoices: data.invoices.filter(invoice => invoice.document_id === id && !invoice.addendum_id).length + acts.length, addenda: data.addenda.filter(addendum => addendum.document_id === id).length };
   const plain = <div className="table-wrap"><table className="crm-table"><thead><tr><th>Услуга</th>{!framework && <th>Кол-во</th>}<th>Ед. изм.</th><th>Цена</th>{!framework && <th>Сумма</th>}</tr></thead><tbody>{(framework ? frameworkGroups(lines).flatMap((group,index)=>[<tr key={`group-${index}`} className="framework-group"><td colSpan={3}>{index+1}. {group.name}</td></tr>,...group.lines.map((line,position)=><tr key={`${index}-${position}`}><td>{index+1}.{position+1} {line.name}</td><td>{line.unit}</td><td>{money(line.price)}</td></tr>)]) : lines.map((line, index) => <tr key={index}><td>{line.name}</td>{!framework && <td>{line.quantity}</td>}<td>{line.unit}</td><td>{money(line.price)}</td>{!framework && <td>{money(line.quantity * line.price)}</td>}</tr>))}{lines.length === 0 && <tr><td colSpan={3}>Услуги в договор не перенесены</td></tr>}</tbody></table></div>;
   const latest = versions[0]; const locked = !!latest?.facsimile && !allowed; const author = (userId: string | null) => data.employees.find(item => item.user_id === userId)?.name;
   return <Dialog open onOpenChange={state => { if (!state) onClose(); }}><DialogContent className="form-dialog contract-dialog document-card-dialog">
@@ -176,10 +177,18 @@ export function ContractCard({ id, onClose, open }: { id: string; onClose: () =>
     {tab === 'files' && <div className="contract-scroll">
       <p className="form-notice">Скан подписанного договора не заменяет сформированный Word: в карточке хранятся оба файла. До 20 МБ на файл.</p>
       <div className="contract-actions"><select className="field-input" aria-label="Вид файла" value={kind} onChange={event => { if (isFileKind(event.target.value)) setKind(event.target.value); }}><option value="scan">Скан подписанного договора</option><option value="edited">Отредактированный Word</option><option value="other">Другой файл</option></select><UploadButton label="Загрузить файл" disabled={tools.busy} onPick={file => tools.send.mutate({ documentId: contract.id, kind, file })} />{tools.send.isPending && <LoaderCircle className="animate-spin" size={16} />}</div>
-      <FileRows files={data.contractFiles.filter(file => file.document_id === id && !file.addendum_id && !file.invoice_id)} tools={tools} />
+      <FileRows files={data.contractFiles.filter(file => file.document_id === id && !file.addendum_id && !file.invoice_id && file.kind !== 'act')} tools={tools} />
       {count.files === 0 && <div className="empty-state"><FileText size={27} /><strong>Файлов пока нет</strong><p>Загрузите скан подписанного договора или другой документ.</p></div>}
     </div>}
-    {tab === 'invoices' && <div className="contract-scroll"><Invoices data={data} documentId={contract.id} addendumId={null} tools={tools} /></div>}
+    {tab === 'invoices' && <div className="contract-scroll"><Invoices data={data} documentId={contract.id} addendumId={null} tools={tools} />
+      <section className="contract-block" aria-label="Акты оказанных услуг">
+        <div className="contract-block-head"><h3>Акты оказанных услуг{acts.length ? ` · ${acts.length}` : ''}</h3><UploadButton label="Загрузить акт" disabled={tools.busy} onPick={file => tools.send.mutate({ documentId: contract.id, kind: 'act', file })} /></div>
+        <p className="form-notice">Прикрепите готовый акт или его скан. Можно загрузить несколько файлов, до 20 МБ каждый.</p>
+        {tools.send.isPending && <p role="status" className="form-notice">Акт загружается…</p>}
+        <FileRows files={acts} tools={tools} />
+        {!acts.length && <p className="form-notice">Актов пока нет.</p>}
+      </section>
+    </div>}
     {tab === 'addenda' && <div className="contract-scroll"><Addenda data={data} contract={contract} tools={tools} allowed={allowed} /></div>}
   </DialogContent></Dialog>;
 }

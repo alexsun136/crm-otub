@@ -11,7 +11,7 @@ export type TemplateCategory = (typeof templateCategories)[number];
 /** File name used when the template sets none. */
 export const defaultFileNames: Record<TemplateCategory, string> = { Предложение: '{{kp.number}} {{org.name}}', Договор: 'Договор {{contract.number}} {{customer.short_name}}', Допсоглашение: 'Доп. соглашение {{agreement.number}} к договору {{contract.number}}' };
 export const paymentOptions = ['100% предоплата', 'Постоплата', 'Предоплата 50%, остаток 50% после оказания услуг'] as const;
-export const contractFileKinds = { scan: 'Скан подписанного документа', edited: 'Отредактированный Word', invoice: 'Счёт', other: 'Другой файл' } as const;
+export const contractFileKinds = { scan: 'Скан подписанного документа', edited: 'Отредактированный Word', invoice: 'Счёт', act: 'Акт оказанных услуг', other: 'Другой файл' } as const;
 export type ContractFileKind = keyof typeof contractFileKinds;
 
 export const contractTypes = ['Рамочный', 'С фиксированной стоимостью'] as const;
