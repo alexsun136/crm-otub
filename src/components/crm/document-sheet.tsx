@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
-import { LoaderCircle, PanelRightClose, PanelRightOpen, ZoomIn, ZoomOut } from 'lucide-react';
+import { ArrowLeft, LoaderCircle, ZoomIn, ZoomOut } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { documentPreview } from '@/lib/crm.functions';
 import { fillDocx } from '@/lib/docx-template';
 import { friendlyError } from '@/lib/crm-rules';
@@ -66,7 +67,7 @@ export function DocumentSheet({ documentId, templateId, stamp, fallback, facsimi
 }
 
 /** Zoom buttons and the side panel switch above a document; the window keeps the zoom, the shown scale and the panel state. */
-export function SheetToolbar({ ready, zoom, setZoom, scale, panel, setPanel, note }: { ready: boolean; zoom: SheetZoom; setZoom: (zoom: SheetZoom) => void; scale: number; panel: boolean; setPanel: (open: boolean) => void; note: string }) {
+export function SheetToolbar({ ready, zoom, setZoom, scale, note }: { ready: boolean; zoom: SheetZoom; setZoom: (zoom: SheetZoom) => void; scale: number; note: string }) {
   // Steps land on the next round ten percent from what is on the screen now (87% → 90% or 80%).
   const step = (direction: 1 | -1) => setZoom(Math.max(zoomRange.min, Math.min(zoomRange.max, (direction > 0 ? Math.floor(scale * 10 + 0.001) + 1 : Math.ceil(scale * 10 - 0.001) - 1) / 10)));
   return <div className="viewer-bar" role="toolbar" aria-label="Масштаб документа">
@@ -78,6 +79,20 @@ export function SheetToolbar({ ready, zoom, setZoom, scale, panel, setPanel, not
       <Button variant="ghost" size="sm" aria-pressed={zoom === 'page'} onClick={() => setZoom('page')}>Целая страница</Button>
     </>}
     <span className="viewer-mode">{note}</span>
-    <Button variant="ghost" size="sm" aria-expanded={panel} onClick={() => setPanel(!panel)}>{panel ? <PanelRightClose /> : <PanelRightOpen />}{panel ? 'Скрыть сведения' : 'Показать сведения'}</Button>
   </div>;
+}
+
+/** Mounted only on request: opening a card never fetches or renders its Word preview. */
+export function DocumentPreviewDialog({ title, documentId, templateId, stamp, fallback, facsimile = false, onClose }: { title: string; documentId: string; templateId?: string; stamp: string; fallback: ReactNode; facsimile?: boolean; onClose: () => void }) {
+  const [zoom, setZoom] = useState<SheetZoom>('width'); const [scale, setScale] = useState(1);
+  return <Dialog open onOpenChange={open => { if (!open) onClose(); }}><DialogContent className="form-dialog contract-dialog document-preview-dialog">
+    <header className="contract-head">
+      <Button variant="outline" size="sm" onClick={onClose}><ArrowLeft />Назад к карточке</Button>
+      <div className="contract-title"><DialogTitle>{title}</DialogTitle><DialogDescription>Просмотр по текущим данным{facsimile ? ' · с подписью и печатью' : ''}</DialogDescription></div>
+    </header>
+    <section className="contract-viewer" aria-label="Просмотр документа">
+      <SheetToolbar ready={!!templateId} zoom={zoom} setZoom={setZoom} scale={scale} note={templateId ? 'Просмотр по текущим данным' : 'Шаблон не выбран'} />
+      {templateId ? <DocumentSheet documentId={documentId} templateId={templateId} stamp={stamp} fallback={<div className="contract-plain">{fallback}</div>} facsimile={facsimile} zoom={zoom} onScale={setScale} className="fill" /> : <div className="contract-plain">{fallback}<p className="form-notice">Чтобы видеть документ в оформлении шаблона, выберите шаблон через кнопку «Изменить» в карточке.</p></div>}
+    </section>
+  </DialogContent></Dialog>;
 }
