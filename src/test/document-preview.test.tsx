@@ -13,6 +13,32 @@ vi.mock('@/components/crm/forms', () => ({ parseLines: () => [] }));
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('Document preview is loaded on demand', () => {
+  it('keeps invoices and acts in accounting and uploads an act for the current contract', async () => {
+    const document = { id: 'document-1', kind: 'Договор', number: '7-2026/УЦ', date: '2026-12-17', contract_type: 'Рамочный', status: 'Черновик', total: 0 } as Document;
+    mocks.data = { documents: [document], templates: [], clients: [], contacts: [], employees: [], clientContacts: [], deals: [], directories: [], roles: [], documentFiles: [], invoices: [], addenda: [], contractFiles: [
+      { id: 'act-1', document_id: document.id, addendum_id: null, invoice_id: null, kind: 'act', name: 'Акт № 1.docx', size: 100, created_at: '2026-12-19' },
+      { id: 'act-2', document_id: 'other-contract', addendum_id: null, invoice_id: null, kind: 'act', name: 'Чужой акт.docx', size: 100, created_at: '2026-12-19' },
+    ] } as unknown as CrmData;
+    mocks.preview.mockResolvedValue({ id: 'new-act' });
+    const queryClient = new QueryClient();
+    render(<QueryClientProvider client={queryClient}><ContractCard id={document.id} onClose={vi.fn()} open={vi.fn()} /></QueryClientProvider>);
+    fireEvent.click(screen.getByRole('tab', { name: /Бухгалтерия/ }));
+    expect(screen.getByRole('button', { name: 'Добавить счёт' })).toBeVisible();
+    expect(screen.getByText('Акт № 1.docx')).toBeVisible();
+    expect(screen.queryByText('Чужой акт.docx')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Скачать Акт № 1.docx' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Удалить Акт № 1.docx' })).toBeVisible();
+    const file = new File(['акт'], 'Новый акт.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+    fireEvent.change(screen.getByLabelText('Загрузить акт'), { target: { files: [file] } });
+    await waitFor(() => expect(mocks.preview).toHaveBeenCalledTimes(1));
+    const input = mocks.preview.mock.calls[0]?.[0]?.data as FormData;
+    expect(input.get('kind')).toBe('act');
+    expect(input.get('document_id')).toBe(document.id);
+    expect(input.get('file')).toBe(file);
+    fireEvent.click(screen.getByRole('tab', { name: 'Файлы и сканы' }));
+    expect(screen.queryByText('Акт № 1.docx')).not.toBeInTheDocument();
+    queryClient.clear();
+  });
   it.each(['Договор', 'Предложение'] as const)('%s opens without requesting a preview and returns to the same card', async kind => {
     const document = { id: 'document-1', kind, number: '7-2026/УЦ', date: '2026-12-17', updated_at: '2026-12-19', template_id: 'template-1', contract_type: 'С фиксированной стоимостью', status: 'Черновик', vat_text: '', comment: '', valid_days: 60, total: 0 } as Document;
     mocks.data = { documents: [document], templates: [{ id: 'template-1', name: 'Шаблон', required_vars: [], variables: [], contract_types: [] }], clients: [], contacts: [], employees: [], clientContacts: [], deals: [], directories: [], roles: [], documentFiles: [], contractFiles: [], invoices: [], addenda: [] } as unknown as CrmData;
