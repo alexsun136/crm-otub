@@ -808,6 +808,11 @@ export type Database = {
           owner_id: string | null
           payment_terms: string
           proposal_id: string | null
+          purchase_number: string
+          purchase_subject: string
+          purchase_url: string
+          service_end: string | null
+          service_start: string | null
           status: string
           template_id: string | null
           text_revision: number
@@ -836,6 +841,11 @@ export type Database = {
           owner_id?: string | null
           payment_terms?: string
           proposal_id?: string | null
+          purchase_number?: string
+          purchase_subject?: string
+          purchase_url?: string
+          service_end?: string | null
+          service_start?: string | null
           status?: string
           template_id?: string | null
           text_revision?: number
@@ -863,6 +873,11 @@ export type Database = {
           owner_id?: string | null
           payment_terms?: string
           proposal_id?: string | null
+          purchase_number?: string
+          purchase_subject?: string
+          purchase_url?: string
+          service_end?: string | null
+          service_start?: string | null
           status?: string
           template_id?: string | null
           text_revision?: number

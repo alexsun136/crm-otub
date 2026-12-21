@@ -218,6 +218,13 @@
       "when": 1797683735820,
       "tag": "0030_contract_service_acts",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797865137726,
+      "tag": "0031_tender_contracts",
+      "breakpoints": true
     }
   ]
 }
