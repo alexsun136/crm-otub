@@ -24,5 +24,5 @@ export const uploadContractFile = createServerFn({ method: 'POST' }).middleware(
   const file = input.get('file'); const optional = (name: string) => { const value = input.get(name); return value ? z.uuid().parse(value) : null; };
   if (!(file instanceof File) || file.size === 0) throw new Error('Выберите файл');
   if (file.size > maxFileSize) throw new Error('Файл больше 20 МБ');
-  return { documentId: z.uuid().parse(input.get('document_id')), addendumId: optional('addendum_id'), invoiceId: optional('invoice_id'), kind: z.enum(['scan', 'edited', 'invoice', 'act', 'other']).parse(input.get('kind') ?? 'other'), file };
+  return { documentId: z.uuid().parse(input.get('document_id')), addendumId: optional('addendum_id'), invoiceId: optional('invoice_id'), kind: z.enum(['scan', 'edited', 'invoice', 'act', 'purchase', 'other']).parse(input.get('kind') ?? 'other'), file };
 }).handler(({ data, context }) => storeContractFile(context.supabase, context.userId, data));

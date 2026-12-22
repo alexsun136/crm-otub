@@ -269,6 +269,7 @@ type Filled = { values: Record<string, string>; rows: Record<string, string>[] }
 async function documentContext(db: Db, documentId: string) {
   const doc = await db.from('documents').select('*').eq('id', documentId).single();
   if (doc.error) throw new Error('Документ не найден или у вас нет к нему доступа');
+  if (doc.data.kind === 'Контракт') throw new Error('Контракт заказчика загружается файлом на вкладке «Файлы и сканы»');
   if (!doc.data.template_id) throw new Error('Выберите шаблон в карточке документа, чтобы увидеть его в оформлении шаблона');
   const template = await db.from('document_templates').select('*').eq('id', doc.data.template_id).single();
   if (template.error || !template.data.file_path) throw new Error('Шаблон недоступен. Выберите другой шаблон в карточке документа.');

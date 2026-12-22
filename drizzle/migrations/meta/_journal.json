@@ -225,6 +225,13 @@
       "when": 1797865137726,
       "tag": "0031_tender_contracts",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797926669778,
+      "tag": "0032_validate_tender_status",
+      "breakpoints": true
     }
   ]
 }

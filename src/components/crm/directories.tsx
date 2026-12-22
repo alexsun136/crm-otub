@@ -9,7 +9,7 @@ import { friendlyError } from '@/lib/crm-rules';
 import type { CrmData, DirectoryEntry, DirectoryKind } from '@/lib/crm-types';
 import { useCrm } from './store';
 
-const sections: { kind: DirectoryKind; title: string; description: string }[] = [
+const sections: { kind: Exclude<DirectoryKind, 'tender_status'>; title: string; description: string }[] = [
   { kind: 'client_status', title: 'Статусы контрагентов', description: 'Используются в карточке и списке контрагентов.' },
   { kind: 'deal_stage', title: 'Этапы сделок', description: 'Обозначают текущий этап воронки продаж.' },
   { kind: 'task_status', title: 'Статусы задач', description: 'Помогают отслеживать выполнение задач.' },
@@ -26,7 +26,7 @@ export function DirectorySettings({ data }: { data: CrmData }) {
   </div>;
 }
 
-function DirectoryCard({ title, description, kind, entries, canEdit }: { title: string; description: string; kind: DirectoryKind; entries: DirectoryEntry[]; canEdit: boolean }) {
+function DirectoryCard({ title, description, kind, entries, canEdit }: { title: string; description: string; kind: Exclude<DirectoryKind, 'tender_status'>; entries: DirectoryEntry[]; canEdit: boolean }) {
   const call = useServerFn(changeDirectory); const { refresh } = useCrm();
   const [newValue, setNewValue] = useState(''); const [editing, setEditing] = useState<string | null>(null); const [draft, setDraft] = useState(''); const [error, setError] = useState('');
   const mutation = useMutation({

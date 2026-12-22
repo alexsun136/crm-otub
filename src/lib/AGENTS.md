@@ -17,3 +17,5 @@
 - A generated file marked facsimile is signed for download only after requireFacsimile, because the pictures can be extracted from it; an uploaded picture must pass isCompletePng before it replaces the stored one.
 
 - Framework positions store catalog direction and service order as snapshots validated by framework_service_directions; framework-groups.ts supplies a single ordered group per name for the UI and Word rows.
+
+- Procurement contracts use documents.kind = «Контракт» and reuse contract children and access rules; tender.ts owns their fields and status mapping to keep them separate from generated agreements.

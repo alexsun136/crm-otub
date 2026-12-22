@@ -22,7 +22,7 @@ export async function readContractSource(db: Db, doc: DocumentRow, organization:
 }
 async function contractRow(db: Db, id: string) {
   const doc = await db.from('documents').select('*').eq('id', id).single();
-  if (doc.error || doc.data.kind !== 'Договор') throw new Error('Договор не найден или у вас нет к нему доступа');
+  if (doc.error || !['Договор', 'Контракт'].includes(doc.data.kind)) throw new Error('Договор не найден или у вас нет к нему доступа');
   if (doc.data.demo) throw new Error('Демонстрационные записи доступны только для просмотра');
   return doc.data;
 }
@@ -79,7 +79,7 @@ export async function deleteInvoice(db: Db, id: string) {
 }
 export type ContractUpload = { documentId: string; addendumId: string | null; invoiceId: string | null; kind: ContractFileKind; file: File };
 export async function storeContractFile(db: Db, userId: string, input: ContractUpload) {
-  const doc = await contractRow(db, input.documentId); let addendumId = input.addendumId; let kind = input.kind;
+  const doc = await contractRow(db, input.documentId); if (input.kind === 'purchase' && doc.kind !== 'Контракт') throw new Error('Файлы закупки прикрепляются только к контракту'); let addendumId = input.addendumId; let kind = input.kind;
   // A file of an invoice follows that invoice, whatever the browser sent.
   if (input.invoiceId) { const invoice = await db.from('contract_invoices').select('addendum_id').eq('id', input.invoiceId).eq('document_id', doc.id).single(); if (invoice.error) throw new Error('Счёт не найден'); addendumId = invoice.data.addendum_id; kind = 'invoice'; }
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
