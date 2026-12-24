@@ -69,9 +69,11 @@ export function ClientForm({ id, onClose }: { id?: string; onClose: () => void }
       }
       return { saved, missed };
     },
-    onSuccess: result => {
+    onSuccess: async result => {
       if ('duplicates' in result) { setDuplicates(result.duplicates); return; }
-      refresh(); toast.success(id ? 'Изменения сохранены' : 'Контрагент создан'); if (result.missed) toast.error(`Не удалось добавить контактных лиц: ${result.missed}. Добавьте их на вкладке «Контакты».`); onClose();
+      // Wait for the store to include the new client before opening its card,
+      // otherwise the card briefly renders its "not found" state.
+      await refresh(); toast.success(id ? 'Изменения сохранены' : 'Контрагент создан'); if (result.missed) toast.error(`Не удалось добавить контактных лиц: ${result.missed}. Добавьте их на вкладке «Контакты».`); onClose();
       if (!id) void navigate({ to: '/clients/$clientId', params: { clientId: result.saved.id } });
     },
     onError: failure => setError(friendlyError(failure)),

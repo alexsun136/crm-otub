@@ -1,0 +1,39 @@
+diff --git a/src/components/crm/client-form.tsx b/src/components/crm/client-form.tsx
+index 334c534..0d1a61b 100644
+--- a/src/components/crm/client-form.tsx
++++ b/src/components/crm/client-form.tsx
+@@ -69,9 +69,11 @@ export function ClientForm({ id, onClose }: { id?: string; onClose: () => void }
+       }
+       return { saved, missed };
+     },
+-    onSuccess: result => {
++    onSuccess: async result => {
+       if ('duplicates' in result) { setDuplicates(result.duplicates); return; }
+-      refresh(); toast.success(id ? 'Изменения сохранены' : 'Контрагент создан'); if (result.missed) toast.error(`Не удалось добавить контактных лиц: ${result.missed}. Добавьте их на вкладке «Контакты».`); onClose();
++      // Wait for the store to include the new client before opening its card,
++      // otherwise the card briefly renders its "not found" state.
++      await refresh(); toast.success(id ? 'Изменения сохранены' : 'Контрагент создан'); if (result.missed) toast.error(`Не удалось добавить контактных лиц: ${result.missed}. Добавьте их на вкладке «Контакты».`); onClose();
+       if (!id) void navigate({ to: '/clients/$clientId', params: { clientId: result.saved.id } });
+     },
+     onError: failure => setError(friendlyError(failure)),
+diff --git a/src/components/crm/store.tsx b/src/components/crm/store.tsx
+index 5595577..c6ef310 100644
+--- a/src/components/crm/store.tsx
++++ b/src/components/crm/store.tsx
+@@ -6,7 +6,7 @@ import { getPrivateCrm, changeState } from '@/lib/crm.functions';
+ import type { CrmData } from '@/lib/crm-types';
+ import { useCrmAuth } from './auth';
+ import { accessClosed, friendlyError, loadFailed } from '@/lib/crm-rules';
+-const Store = createContext<{ data: CrmData | undefined; loading: boolean; error: string | null; refresh: () => void }>({ data: undefined, loading: true, error: null, refresh: () => {} });
++const Store = createContext<{ data: CrmData | undefined; loading: boolean; error: string | null; refresh: () => Promise<void> }>({ data: undefined, loading: true, error: null, refresh: () => Promise.resolve() });
+ export const useCrm = () => useContext(Store);
+ export function CrmStoreProvider({ children }: { children: ReactNode }) {
+   const { user, signOut } = useCrmAuth(); const fetchPrivate = useServerFn(getPrivateCrm); const qc = useQueryClient();
+@@ -15,6 +15,6 @@ export function CrmStoreProvider({ children }: { children: ReactNode }) {
+   const blocked = !!user && query.error?.message === accessClosed;
+   // A blocked employee's open session ends here: the server refuses the data, the browser signs out.
+   useEffect(() => { if (blocked) { toast.error(accessClosed); void signOut(); } }, [blocked, signOut]);
+-  return <Store.Provider value={{ data: query.data, loading: query.isPending, error: query.error ? friendlyError(query.error, loadFailed) : null, refresh: () => { void qc.invalidateQueries({ queryKey: ['crm'] }); } }}>{children}</Store.Provider>;
++  return <Store.Provider value={{ data: query.data, loading: query.isPending, error: query.error ? friendlyError(query.error, loadFailed) : null, refresh: () => qc.invalidateQueries({ queryKey: ['crm'] }) }}>{children}</Store.Provider>;
+ }
+ export function useStateChange() { const call = useServerFn(changeState); const { refresh } = useCrm(); const mutation = useMutation({ mutationFn: (data: { entity: 'deal' | 'task' | 'document'; id: string; state: string }) => call({ data: data as never }), onSuccess: () => { refresh(); toast.success('Изменения сохранены'); }, onError: e => toast.error(friendlyError(e)) }); return mutation; }
