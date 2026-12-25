@@ -2,7 +2,7 @@ import { useId, useState, type FormEvent } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import { toast } from 'sonner';
-import { LoaderCircle, Mail, Pencil, Search, UserPlus } from 'lucide-react';
+import { LoaderCircle, Mail, Pencil, UserPlus, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { DateField } from './date-field';
@@ -52,33 +52,22 @@ function EmployeeStatus({ active }: { active: boolean }) {
 
 /** Список сотрудников: строки открывают карточку, где администратор меняет роль, доступ и пароль. */
 export function Employees({ data }: { data: CrmData }) {
-  const [search, setSearch] = useState('');
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Employee | null>(null);
   const role = data.roles.find(item => item.user_id === data.userId)?.role;
   const admin = role === 'admin';
   const roleOf = (userId: string | null): Role | undefined => userId ? data.roles.find(item => item.user_id === userId)?.role : undefined;
   const currentEditing = editing ? data.employees.find(item => item.id === editing.id) ?? editing : null;
-  const query = search.trim().toLocaleLowerCase('ru-RU');
-  const rows = data.employees.filter(employee => {
-    const employeeRole = roleOf(employee.user_id);
-    const haystack = [employee.name, employee.job_title, employee.email, employee.phone, employee.extension,
-      employeeDepartment(employeeRole, employee.job_title), employeeRole ? roleNames[employeeRole] : 'Нет доступа', employee.active ? 'Активен' : 'Заблокирован'];
-    return !query || haystack.some(value => value.toLocaleLowerCase('ru-RU').includes(query));
-  });
 
   return <>
     <div className="page-heading"><div><h1>Сотрудники</h1><p>Команда учебного центра, роли и доступ в CRM</p></div>
       {admin && <div className="heading-actions"><Button onClick={() => setAdding(true)}><UserPlus />Создать пользователя</Button></div>}
     </div>
-    <div className="toolbar">
-      <div className="search-box employee-search"><Search /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Имя, отдел, роль или почта" aria-label="Поиск сотрудника"/></div>
-    </div>
     <div className="table-wrap">
       <table className="crm-table employee-table">
         <thead><tr><th>Имя</th><th>Отдел</th><th>Роль доступа</th><th>Телефон</th><th>Эл. почта</th><th>Статус</th><th /></tr></thead>
         <tbody>
-          {rows.map(employee => {
+          {data.employees.map(employee => {
             const employeeRole = roleOf(employee.user_id);
             return <tr key={employee.id} className={employee.active ? '' : 'is-inactive'}>
               <td><div className="employee-person">
@@ -95,7 +84,7 @@ export function Employees({ data }: { data: CrmData }) {
           })}
         </tbody>
       </table>
-      {!rows.length && <div className="empty-state"><Search size={27}/><strong>Сотрудники не найдены</strong><p>Измените запрос или добавьте нового сотрудника.</p></div>}
+      {!data.employees.length && <div className="empty-state"><Users size={27}/><strong>Сотрудников пока нет</strong><p>{admin ? 'Нажмите «Создать пользователя», чтобы добавить первого сотрудника.' : 'Обратитесь к администратору, чтобы добавить сотрудников.'}</p></div>}
     </div>
     {admin && (adding || currentEditing) && <EmployeeDialog employee={currentEditing ?? undefined} canManage currentUserId={data.userId} onClose={() => { setAdding(false); setEditing(null); }} />}
   </>;

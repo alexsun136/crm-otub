@@ -52,11 +52,11 @@ describe('список сотрудников', () => {
     expect(screen.getByText('Заблокирован')).toBeVisible();
   });
 
-  it('ищет по имени и отделу', () => {
+  it('показывает всех сотрудников без строки поиска', () => {
     showEmployees();
-    fireEvent.change(screen.getByLabelText('Поиск сотрудника'), { target: { value: 'бухгалтерия' } });
     expect(screen.getByText('Анна Петрова')).toBeVisible();
-    expect(screen.queryByText('Иван Смирнов')).not.toBeInTheDocument();
+    expect(screen.getByText('Иван Смирнов')).toBeVisible();
+    expect(screen.queryByRole('textbox', { name: /Поиск/ })).not.toBeInTheDocument();
   });
 
   it('администратор задаёт новый пароль в карточке', async () => {

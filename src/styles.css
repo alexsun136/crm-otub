@@ -3415,9 +3415,6 @@ fieldset.form-grid {
 .employee-email svg {
   flex-shrink: 0;
 }
-.employee-search {
-  width: 380px;
-}
 .employee-table th,
 .employee-table td {
   padding-left: 12px;
@@ -3469,7 +3466,4 @@ fieldset.form-grid {
 }
 .employee-no-role {
   color: var(--muted-foreground);
-}
-.employee-search input {
-  width: 100%;
 }
