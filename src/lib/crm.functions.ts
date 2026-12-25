@@ -136,12 +136,14 @@ export const createEmployee = createServerFn({ method: 'POST' }).middleware([req
 export const saveEmployee = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => employeeEditSchema.parse(input)).handler(async ({ data, context }) => {
   await requireAdmin(context.supabase, context.userId);
   const { id: employeeId, ...card } = data;
-  const saved = await context.supabase.from('employees').update({ name: card.name, job_title: card.job_title || 'Менеджер', phone: card.phone, extension: card.extension, birth_date: card.birth_date || null, hired_at: card.hired_at || null }).eq('id', employeeId).eq('demo', false).select('user_id').maybeSingle();
+  // У роли authenticated есть UPDATE только на name и phone (0005_employee_access_hardening): должность,
+  // добавочный и даты идут сервисной ролью, поэтому проверка администратора выше — единственный вход сюда.
+  const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+  const saved = await supabaseAdmin.from('employees').update({ name: card.name, job_title: card.job_title || 'Менеджер', phone: card.phone, extension: card.extension, birth_date: card.birth_date || null, hired_at: card.hired_at || null }).eq('id', employeeId).eq('demo', false).select('user_id').maybeSingle();
   if (saved.error) throw new Error(friendlyError(saved.error));
   if (!saved.data) throw new Error('Сотрудник не найден');
   // Имя в шапке берётся из профиля: держим его таким же, как в карточке. Карточка уже сохранена, поэтому сбой профиля только пишем в лог.
   if (saved.data.user_id) {
-    const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
     const profile = await supabaseAdmin.from('profiles').update({ display_name: card.name }).eq('id', saved.data.user_id);
     if (profile.error) console.error('[crm] profile rename failed', profile.error.message);
   }
