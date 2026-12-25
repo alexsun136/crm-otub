@@ -799,7 +799,10 @@ export type Database = {
           date: string
           deal_id: string | null
           demo: boolean
+          document_flow: string
           domain: string
+          edo_identifier: string
+          edo_operator: string
           employee_id: string
           id: string
           items: NonNullable<Json>
@@ -832,7 +835,10 @@ export type Database = {
           date?: string
           deal_id?: string | null
           demo?: boolean
+          document_flow?: string
           domain?: string
+          edo_identifier?: string
+          edo_operator?: string
           employee_id: string
           id?: string
           items?: NonNullable<Json>
@@ -864,7 +870,10 @@ export type Database = {
           date?: string
           deal_id?: string | null
           demo?: boolean
+          document_flow?: string
           domain?: string
+          edo_identifier?: string
+          edo_operator?: string
           employee_id?: string
           id?: string
           items?: NonNullable<Json>

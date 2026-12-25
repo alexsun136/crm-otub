@@ -120,3 +120,24 @@ export const addendumSchema = z.object({ id: z.uuid().optional(), document_id: z
 export type AddendumInput = z.input<typeof addendumSchema>;
 export const invoiceSchema = z.object({ document_id: z.uuid(), addendum_id: z.uuid().nullable().default(null), number: z.string().trim().min(1, 'Укажите номер счёта').max(80), date, amount: z.coerce.number('Укажите сумму счёта').min(0, 'Сумма не может быть отрицательной').max(1e12), comment: z.string().trim().max(1000).default('') });
 export type InvoiceInput = z.input<typeof invoiceSchema>;
+
+export const documentFlows = ['Бумажный', 'ЭДО'] as const;
+export type DocumentFlow = (typeof documentFlows)[number];
+export const edoOperators = ['КОНТУР ДИАЛОГ', 'ТЕНЗОР', 'КАЛУГА АСТРАЛ', 'ТАКСКОМ', 'ДРУГОЕ'] as const;
+export type EdoOperator = (typeof edoOperators)[number];
+const flowValues = ['', ...documentFlows] as const;
+const operatorValues = ['', ...edoOperators] as const;
+
+/**
+ * How documents are exchanged under a contract. A paper contract keeps no EDI details, and EDI without
+ * an operator is incomplete; the database repeats this rule in documents_edo_consistency.
+ */
+export const contractFlowSchema = z.object({
+  document_id: z.uuid(),
+  document_flow: z.enum(flowValues),
+  edo_operator: z.enum(operatorValues).default(''),
+  edo_identifier: z.string().trim().max(200, 'Идентификатор ЭДО — не длиннее 200 символов').default(''),
+}).superRefine((flow, ctx) => {
+  if (flow.document_flow === 'ЭДО' && !flow.edo_operator) ctx.addIssue({ code: 'custom', path: ['edo_operator'], message: 'Выберите оператора ЭДО' });
+});
+export type ContractFlowInput = z.input<typeof contractFlowSchema>;

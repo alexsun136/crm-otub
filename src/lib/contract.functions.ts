@@ -1,11 +1,12 @@
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
-import { addendumSchema, invoiceSchema } from './contract';
-import { contractFileLink, deleteAddendum, deleteContractFile, deleteInvoice, generateAddendum, saveAddendum, saveInvoice, storeContractFile } from './contract.server';
+import { addendumSchema, contractFlowSchema, invoiceSchema } from './contract';
+import { contractFileLink, deleteAddendum, deleteContractFile, deleteInvoice, generateAddendum, saveAddendum, saveContractFlow, saveInvoice, storeContractFile } from './contract.server';
 
 export const saveContractAddendum = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => addendumSchema.parse(input)).handler(({ data, context }) => saveAddendum(context.supabase, context.userId, data));
 export const saveContractInvoice = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => invoiceSchema.parse(input)).handler(({ data, context }) => saveInvoice(context.supabase, context.userId, data));
+export const setContractFlow = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => contractFlowSchema.parse(input)).handler(({ data, context }) => saveContractFlow(context.supabase, data));
 const action = z.object({ action: z.enum(['addendum_delete', 'addendum_generate', 'invoice_delete', 'file_url', 'file_delete']), id: z.uuid(), facsimile: z.boolean().optional() });
 export type ContractAction = z.infer<typeof action>;
 /** One entry point for the small actions of the contract card; every branch reads its row as the caller first. */

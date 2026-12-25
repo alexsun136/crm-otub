@@ -3,7 +3,7 @@
 import type { z } from 'zod';
 import type { Database } from '@/integrations/supabase/types';
 import { documentBucket, fail, storeGeneratedFile, type Db } from './crm.server';
-import { addendumValues, defaultFileNames, missingContractData, type ContractFileKind, type ContractSource, type addendumSchema, type invoiceSchema } from './contract';
+import { addendumValues, defaultFileNames, missingContractData, type ContractFileKind, type ContractSource, type addendumSchema, type contractFlowSchema, type invoiceSchema } from './contract';
 import { lineSchema } from './crm-rules';
 import type { OrganizationSource } from './organization';
 import { missingMessage } from './proposal';
@@ -64,6 +64,22 @@ export async function deleteAddendum(db: Db, id: string) {
   await removeStored([...(uploads.data ?? []).filter(file => ownPath(file.document_id, file.path)).map(file => file.path), ...(generated.data ?? []).filter(file => ownPath(file.document_id, file.file_path)).map(file => file.file_path)]);
   return removed.data;
 }
+/**
+ * The document flow of a contract: paper or EDI. A paper contract stores no EDI details, so switching
+ * back clears them; the row itself is read as the caller, so row rules decide who may change it.
+ */
+export async function saveContractFlow(db: Db, data: z.output<typeof contractFlowSchema>) {
+  const doc = await contractRow(db, data.document_id);
+  const edo = data.document_flow === 'ЭДО';
+  const result = await db.from('documents').update({
+    document_flow: data.document_flow,
+    edo_operator: edo ? data.edo_operator : '',
+    edo_identifier: edo ? data.edo_identifier : '',
+  }).eq('id', doc.id).select('document_flow,edo_operator,edo_identifier').single();
+  if (result.error) fail(result.error, 'contract flow save');
+  return result.data;
+}
+
 export async function saveInvoice(db: Db, userId: string, data: z.output<typeof invoiceSchema>) {
   const doc = await contractRow(db, data.document_id);
   const result = await db.from('contract_invoices').insert({ ...data, document_id: doc.id, created_by: userId, created_by_name: await employeeName(db, userId) }).select('id').single();

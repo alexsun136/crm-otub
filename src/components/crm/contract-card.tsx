@@ -8,8 +8,8 @@ import { CircleAlert, CircleCheck, Download, FileText, LoaderCircle, Pencil, Plu
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { addendumSchema, contractFileKinds, frameworkType, invoiceSchema, missingContractData, templateFits, type ContractFileKind } from '@/lib/contract';
-import { changeContract, saveContractAddendum, saveContractInvoice, uploadContractFile, type ContractAction } from '@/lib/contract.functions';
+import { addendumSchema, contractFileKinds, documentFlows, edoOperators, frameworkType, invoiceSchema, missingContractData, templateFits, type ContractFileKind } from '@/lib/contract';
+import { changeContract, saveContractAddendum, saveContractInvoice, setContractFlow, uploadContractFile, type ContractAction } from '@/lib/contract.functions';
 import { directoryValues, friendlyError, fullDate, money, todayDate } from '@/lib/crm-rules';
 import { imageVariables } from '@/lib/docx-template';
 import { facsimileAllowed } from '@/lib/organization';
@@ -58,6 +58,35 @@ function UploadButton({ label, disabled, onPick }: { label: string; disabled: bo
 function FileRows({ files, tools }: { files: ContractFile[]; tools: Tools }) {
   if (!files.length) return null;
   return <div className="version-list">{files.map(file => <div className="version-row" key={file.id}><div><strong>{file.name}</strong><small>{isFileKind(file.kind) ? contractFileKinds[file.kind] : file.kind} · {Math.max(1, Math.round(file.size / 1024))} КБ · загружен {stamp(file.created_at)}{file.uploaded_by_name ? ` · ${file.uploaded_by_name}` : ''}</small></div><Button variant="ghost" size="icon" title={`Скачать ${file.name}`} disabled={tools.busy} onClick={() => tools.act.mutate({ action: 'file_url', id: file.id })}><Download size={15} /></Button><Button variant="ghost" size="icon" title={`Удалить ${file.name}`} disabled={tools.busy} onClick={() => { if (window.confirm(`Удалить файл «${file.name}»?`)) tools.act.mutate({ action: 'file_delete', id: file.id }); }}><Trash2 size={15} /></Button></div>)}</div>;
+}
+
+/** Paper or EDI exchange under the contract: the row above the invoices of the accounting tab. */
+function ContractFlow({ contract }: { contract: Document }) {
+  const { refresh } = useCrm(); const call = useServerFn(setContractFlow);
+  // Пустая строка, если карточка пришла до миграции: контрол не должен становиться неуправляемым.
+  const [flow, setFlow] = useState(contract.document_flow ?? '');
+  const [operator, setOperator] = useState(contract.edo_operator ?? '');
+  const [identifier, setIdentifier] = useState(contract.edo_identifier ?? '');
+  const [error, setError] = useState('');
+  const saved = flow === (contract.document_flow ?? '') && operator === (contract.edo_operator ?? '') && identifier === (contract.edo_identifier ?? '');
+  const mutation = useMutation({
+    mutationFn: (input: unknown) => call({ data: input as never }),
+    onSuccess: (row: { document_flow: string; edo_operator: string; edo_identifier: string }) => { refresh(); setFlow(row.document_flow); setOperator(row.edo_operator); setIdentifier(row.edo_identifier); toast.success('Документооборот сохранён'); },
+    onError: (error: Error) => setError(friendlyError(error)),
+  });
+  const save = () => { setError(''); if (flow === 'ЭДО' && !operator) { setError('Выберите оператора ЭДО'); return; } mutation.mutate({ document_id: contract.id, document_flow: flow, edo_operator: operator, edo_identifier: identifier }); };
+  return <section className="contract-block" aria-label="Документооборот">
+    <div className="contract-block-head"><h3>Документооборот</h3><span className="form-notice">Бумажный обмен или ЭДО — одно значение на договор</span></div>
+    {error && <div className="form-error" role="alert">{error}</div>}
+    <div className="form-grid">
+      <label className="form-field">Вид документооборота<select className="field-input" value={flow} onChange={event => { setFlow(event.target.value); setError(''); }}><option value="">Не указано</option>{documentFlows.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
+      {flow === 'ЭДО' && <>
+        <label className="form-field">Оператор ЭДО *<select className="field-input" value={operator} onChange={event => setOperator(event.target.value)}><option value="">Выберите оператора</option>{edoOperators.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
+        <label className="form-field">Идентификатор ЭДО<input className="field-input" value={identifier} onChange={event => setIdentifier(event.target.value)} maxLength={200} placeholder="Номер ящика, код участника или ИНН и КПП"/></label>
+      </>}
+    </div>
+    <div className="contract-actions"><Button type="button" size="sm" disabled={saved || mutation.isPending} onClick={save}>{mutation.isPending && <LoaderCircle className="animate-spin" />}{saved ? 'Сохранено' : 'Сохранить'}</Button></div>
+  </section>;
 }
 
 /** Invoices of the contract itself (addendumId = null) or of one supplementary agreement. */
@@ -187,7 +216,7 @@ export function ContractCard({ id, onClose, open }: { id: string; onClose: () =>
       <FileRows files={data.contractFiles.filter(file => file.document_id === id && !file.addendum_id && !file.invoice_id && file.kind !== 'act' && file.kind !== 'purchase')} tools={tools} />
       {count.files === 0 && <div className="empty-state"><FileText size={27} /><strong>Файлов пока нет</strong><p>{tender ? 'Загрузите контракт заказчика или подписанный скан.' : 'Загрузите скан подписанного договора или другой документ.'}</p></div>}
     </div>}
-    {tab === 'invoices' && <div className="contract-scroll"><Invoices data={data} documentId={contract.id} addendumId={null} tools={tools} />
+    {tab === 'invoices' && <div className="contract-scroll"><ContractFlow contract={contract} /><Invoices data={data} documentId={contract.id} addendumId={null} tools={tools} />
       <section className="contract-block" aria-label="Акты оказанных услуг">
         <div className="contract-block-head"><h3>Акты оказанных услуг{acts.length ? ` · ${acts.length}` : ''}</h3><UploadButton label="Загрузить акт" disabled={tools.busy} onPick={file => tools.send.mutate({ documentId: contract.id, kind: 'act', file })} /></div>
         <p className="form-notice">Прикрепите готовый акт или его скан. Можно загрузить несколько файлов, до 20 МБ каждый.</p>
