@@ -31,6 +31,13 @@ describe('документооборот в карточке договора', 
     expect(screen.getByText(/Счета/)).toBeVisible();
   });
 
+  it('на новом договоре не выдаёт пустой выбор за сохранённый', () => {
+    show();
+    expect(screen.getByRole('button', { name: 'Сохранить' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Вид документооборота'), { target: { value: 'Бумажный' } });
+    expect(screen.getByRole('button', { name: 'Сохранить' })).toBeEnabled();
+  });
+
   it('раскрывает оператора и идентификатор только для ЭДО', () => {
     show();
     expect(screen.queryByLabelText('Оператор ЭДО *')).not.toBeInTheDocument();

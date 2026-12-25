@@ -86,12 +86,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "CRM · Управление Безопасности" },
       { name: "description", content: "CRM учебного центра «Управление Безопасности»: контрагенты, обучение, сделки и задачи." },
-      { name: "author", content: "Lovable" },
+      { name: "author", content: "Учебный центр «Управление Безопасности»" },
       { property: "og:title", content: "CRM · Управление Безопасности" },
       { property: "og:description", content: "Рабочее пространство учебного центра «Управление Безопасности»." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:site", content: "@Lovable" },
     ],
     links: [
       { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" },

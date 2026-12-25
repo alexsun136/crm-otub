@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { getLogo } from '@/lib/crm.functions';
 import { useState, type ReactNode } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
-import { LayoutDashboard, Building2, GraduationCap, ShieldCheck, GitBranch, ListTodo, Users, Settings, Bell, ChevronDown, PanelLeftOpen, ChevronLeft, ChevronRight, LogOut, Shield, ArrowRight, CircleHelp } from 'lucide-react';
+import { LayoutDashboard, Building2, GraduationCap, ShieldCheck, GitBranch, ListTodo, Users, Settings, Bell, ChevronDown, PanelLeftOpen, ChevronLeft, ChevronRight, LogOut, Shield, ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useCrmAuth } from './auth';
@@ -28,6 +28,6 @@ export function CrmShell({ children }: { children: ReactNode }) {
       <div className="sidebar-bottom"><div className="secure-note"><ShieldCheck size={18}/><div><strong>Данные защищены</strong><small>Доступ по вашей роли</small></div></div><Popover><PopoverTrigger asChild><Button variant="ghost" className="account-button"><span className="avatar">{name.slice(0,1).toUpperCase()}</span><span className="account-label"><strong>{name}</strong><small>{user ? role === 'admin' ? 'Администратор' : role === 'leader' ? 'Руководитель' : 'Менеджер' : 'Ознакомительный режим'}</small></span><ChevronDown size={14}/></Button></PopoverTrigger><PopoverContent side="top" className="w-60">{user ? <><div className="mb-3 truncate text-sm text-muted-foreground">{user.email}</div><Button variant="ghost" className="w-full justify-start" onClick={() => void signOut()}><LogOut/>Выйти из аккаунта</Button></> : <Button asChild className="w-full"><Link to="/auth">Войти в CRM <ArrowRight/></Link></Button>}</PopoverContent></Popover></div>
     </aside>
     <div className="crm-main"><header className="crm-header"><Button size="icon" variant="ghost" className="mobile-toggle" aria-label="Открыть меню" onClick={() => setMobile(!mobile)}><PanelLeftOpen/></Button><div className="header-actions">{!user && <Button variant="outline" size="sm" asChild><Link to="/auth">Войти</Link></Button>}<Popover><PopoverTrigger asChild><Button variant="outline" size="icon" title="Уведомления" className="notification-button"><Bell/>{!!data?.overview.overdue_tasks && <i/>}</Button></PopoverTrigger><PopoverContent align="end" className="w-80"><h3 className="mb-3 font-semibold">Требуют внимания</h3>{data?.tasks.filter(t => t.status !== completed).slice(0,4).map(t => <Link to="/tasks" key={t.id} className="notification-row"><ListTodo size={16}/><span>{t.title}<small>{shortDate(t.due_date)}</small></span></Link>)}</PopoverContent></Popover><span className="header-avatar">{name.slice(0,1).toUpperCase()}</span></div></header>
-    <main className="crm-content">{children}</main><footer className="crm-footer"><span>© 2026 Учебный центр «Управление Безопасности»</span><span><ShieldCheck size={13}/> Lovable Cloud <CircleHelp size={13}/></span></footer></div>
+    <main className="crm-content">{children}</main><footer className="crm-footer"><span>© 2026 Учебный центр «Управление Безопасности»</span><span><ShieldCheck size={13}/> Данные защищены</span></footer></div>
   </div>;
 }

@@ -69,6 +69,8 @@ function ContractFlow({ contract }: { contract: Document }) {
   const [identifier, setIdentifier] = useState(contract.edo_identifier ?? '');
   const [error, setError] = useState('');
   const saved = flow === (contract.document_flow ?? '') && operator === (contract.edo_operator ?? '') && identifier === (contract.edo_identifier ?? '');
+  // У нового договора все три поля пусты: «Сохранено» здесь означало бы, что выбор уже сделан.
+  const configured = Boolean(contract.document_flow || contract.edo_operator || contract.edo_identifier);
   const mutation = useMutation({
     mutationFn: (input: unknown) => call({ data: input as never }),
     onSuccess: (row: { document_flow: string; edo_operator: string; edo_identifier: string }) => { refresh(); setFlow(row.document_flow); setOperator(row.edo_operator); setIdentifier(row.edo_identifier); toast.success('Документооборот сохранён'); },
@@ -85,7 +87,7 @@ function ContractFlow({ contract }: { contract: Document }) {
         <label className="form-field">Идентификатор ЭДО<input className="field-input" value={identifier} onChange={event => setIdentifier(event.target.value)} maxLength={200} placeholder="Номер ящика, код участника или ИНН и КПП"/></label>
       </>}
     </div>
-    <div className="contract-actions"><Button type="button" size="sm" disabled={saved || mutation.isPending} onClick={save}>{mutation.isPending && <LoaderCircle className="animate-spin" />}{saved ? 'Сохранено' : 'Сохранить'}</Button></div>
+    <div className="contract-actions"><Button type="button" size="sm" disabled={saved || mutation.isPending} onClick={save}>{mutation.isPending && <LoaderCircle className="animate-spin" />}{saved && configured ? 'Сохранено' : 'Сохранить'}</Button></div>
   </section>;
 }
 
