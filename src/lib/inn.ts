@@ -3,6 +3,8 @@
  * Здесь только чистые функции: сеть и ключ живут в inn.server.ts, вызов — в inn.functions.ts.
  */
 
+import { humanizeIndividual, humanizeOrg, humanizePerson, humanizePosition } from './text-case';
+
 export type PartyKind = 'LEGAL' | 'INDIVIDUAL';
 
 export type Party = {
@@ -41,7 +43,6 @@ export function innValid(value: string) {
     && controlDigit(inn, [3, 7, 2, 4, 10, 3, 5, 9, 4, 6, 8]) === Number(inn[11]);
 }
 
-const capitalize = (value: string) => value ? value.charAt(0).toUpperCase() + value.slice(1) : '';
 const isoDate = (ms: unknown) => typeof ms === 'number' && Number.isFinite(ms) ? new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Europe/Moscow' }) : '';
 
 type DaDataParty = {
@@ -61,19 +62,21 @@ export function normalizeParty(payload: unknown): Party | null {
   const data = suggestion?.data;
   if (!data?.inn) return null;
   const kind: PartyKind = data.type === 'INDIVIDUAL' ? 'INDIVIDUAL' : 'LEGAL';
+  // ЕГРЮЛ отдаёт названия и должности капсом — приводим к обычному регистру.
   const full = (data.name?.full_with_opf ?? '').trim();
+  const short = (data.name?.short_with_opf ?? '').trim();
   const status = (data.state?.status ?? '').toUpperCase();
   return {
     kind,
-    name: full,
-    shortName: (data.name?.short_with_opf ?? '').trim(),
-    personName: kind === 'INDIVIDUAL' ? full.replace(/^индивидуальный предприниматель\s+/i, '').trim() : '',
+    name: kind === 'INDIVIDUAL' ? humanizeIndividual(full) : humanizeOrg(full),
+    shortName: kind === 'INDIVIDUAL' ? humanizeIndividual(short) : humanizeOrg(short),
+    personName: kind === 'INDIVIDUAL' ? humanizePerson(full.replace(/^(индивидуальный предприниматель|ип)\s+/i, '').trim()) : '',
     inn: data.inn,
     kpp: data.kpp ?? '',
     ogrn: data.ogrn ?? '',
     address: (data.address?.value ?? '').trim(),
-    director: (data.management?.name ?? '').trim(),
-    position: capitalize((data.management?.post ?? '').trim()),
+    director: humanizePerson((data.management?.name ?? '').trim()),
+    position: humanizePosition((data.management?.post ?? '').trim()),
     status,
     statusLabel: statusLabels[status] ?? '',
     actualAt: isoDate(data.state?.actuality_date),

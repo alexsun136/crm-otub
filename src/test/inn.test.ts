@@ -54,7 +54,7 @@ describe('разбор ответа ЕГРЮЛ', () => {
   it('собирает юридическое лицо', () => {
     const party = normalizeParty(legalPayload);
     expect(party).toMatchObject({
-      kind: 'LEGAL', name: 'ПУБЛИЧНОЕ АКЦИОНЕРНОЕ ОБЩЕСТВО "СБЕРБАНК РОССИИ"', shortName: 'ПАО СБЕРБАНК',
+      kind: 'LEGAL', name: 'Публичное акционерное общество "Сбербанк России"', shortName: 'ПАО Сбербанк',
       kpp: '773601001', ogrn: '1027700132195', address: 'г Москва, ул Вавилова, д 19',
       director: 'Греф Герман Оскарович', position: 'Президент, председатель правления',
       statusLabel: 'Действует', actualAt: '2026-12-17',
@@ -64,6 +64,14 @@ describe('разбор ответа ЕГРЮЛ', () => {
   it('у ИП отделяет ФИО от наименования', () => {
     const party = normalizeParty(individualPayload);
     expect(party).toMatchObject({ kind: 'INDIVIDUAL', personName: 'Иванов Иван Иванович', ogrn: '304500116000157', address: 'Московская обл, г Подольск' });
+  });
+
+  it('переводит капс из ЕГРЮЛ в обычный регистр', () => {
+    const party = normalizeParty({ suggestions: [{ data: { inn: '5047199849', type: 'LEGAL', name: { full_with_opf: 'ОБЩЕСТВО С ОГРАНИЧЕННОЙ ОТВЕТСТВЕННОСТЬЮ "ГК "СЕВЕРТРАНС""', short_with_opf: 'ООО "ГК "СЕВЕРТРАНС""' }, management: { name: 'ГУЕВИЧ ИГОРЬ ЕВГЕНЬЕВИЧ', post: 'ГЕНЕРАЛЬНЫЙ ДИРЕКТОР' } } }] });
+    expect(party?.name).toBe('Общество с ограниченной ответственностью "ГК "Севертранс""');
+    expect(party?.shortName).toBe('ООО "ГК "Севертранс""');
+    expect(party?.director).toBe('Гуевич Игорь Евгеньевич');
+    expect(party?.position).toBe('Генеральный директор');
   });
 
   it('возвращает null, когда в ЕГРЮЛ ничего нет', () => {
@@ -82,7 +90,7 @@ describe('подстановка в карточку контрагента', ()
   it('юрлицу заполняет название, реквизиты, адрес и руководителя', () => {
     const party = normalizeParty(legalPayload)!;
     expect(partyFields(party)).toMatchObject({
-      name: 'ПУБЛИЧНОЕ АКЦИОНЕРНОЕ ОБЩЕСТВО "СБЕРБАНК РОССИИ"', short_name: 'ПАО СБЕРБАНК', kpp: '773601001',
+      name: 'Публичное акционерное общество "Сбербанк России"', short_name: 'ПАО Сбербанк', kpp: '773601001',
       ogrn: '1027700132195', address: 'г Москва, ул Вавилова, д 19', general_director: 'Греф Герман Оскарович',
     });
   });

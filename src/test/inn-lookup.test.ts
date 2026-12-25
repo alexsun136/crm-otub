@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { findParty } from '@/lib/inn.server';
 
 const url = 'https://suggestions.dadata.ru/suggestions/api/4_1/rs/findById/party';
-const payload = { suggestions: [{ data: { inn: '7707083893', type: 'LEGAL', name: { full_with_opf: 'ПАО СБЕРБАНК', short_with_opf: 'ПАО СБЕРБАНК' }, state: { status: 'ACTIVE' } } }] };
+const payload = { suggestions: [{ data: { inn: '7707083893', type: 'LEGAL', name: { full_with_opf: 'ПАО Сбербанк', short_with_opf: 'ПАО Сбербанк' }, state: { status: 'ACTIVE' } } }] };
 
 const respond = (body: unknown, status = 200) => vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
 
@@ -22,7 +22,7 @@ describe('запрос в DaData', () => {
     const call = respond(payload);
     vi.stubGlobal('fetch', call);
     const party = await findParty('7707083893');
-    expect(party?.shortName).toBe('ПАО СБЕРБАНК');
+    expect(party?.shortName).toBe('ПАО Сбербанк');
     const [target, init] = call.mock.calls[0] as [string, RequestInit];
     expect(target).toBe(url);
     expect(init.method).toBe('POST');
