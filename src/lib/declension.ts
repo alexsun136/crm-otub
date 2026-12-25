@@ -86,3 +86,18 @@ export function derivedClientFields(type: string, values: Record<string, string>
   const person = values['name'] ?? '';
   return { name_genitive: genitiveName(person), short_name: shortPersonName(person) };
 }
+/**
+ * Накладывает значения на форму и пересчитывает зависимые поля.
+ * Зависимое поле перезаписывается, только если оно пустое или хранит прежний автоматический расчёт,
+ * поэтому ручные правки не теряются.
+ */
+export function applyClientPatch(type: string, previous: Record<string, string>, patch: Record<string, string>) {
+  const before = derivedClientFields(type, previous);
+  const next = { ...previous, ...patch };
+  const after = derivedClientFields(type, next);
+  for (const [key, suggestion] of Object.entries(after)) {
+    if (key in patch) continue;
+    if ((previous[key] ?? '') === '' || previous[key] === before[key]) next[key] = suggestion;
+  }
+  return next;
+}

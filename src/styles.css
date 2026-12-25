@@ -1162,6 +1162,15 @@ textarea.field-input {
 .form-field select {
   width: 100%;
 }
+.inn-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.inn-row .field-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .form-subtitle {
   grid-column: 1/-1;
   font-size: 12px;

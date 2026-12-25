@@ -1,14 +1,16 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useMutation } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
-import { AlertTriangle, ChevronDown, LoaderCircle, Plus, UserPlus, X } from 'lucide-react';
+import { AlertTriangle, ChevronDown, LoaderCircle, Plus, Search, UserPlus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { clientContactDraftSchema, clientSchema, clientTypes, contactLinkStatuses, directoryValues, formatPhone, friendlyError, phoneMessage, phonePattern, seesAllEmployees, type ClientContactDraft, type ClientType } from '@/lib/crm-rules';
-import { derivedClientFields } from '@/lib/declension';
+import { clientContactDraftSchema, clientSchema, clientTypes, contactLinkStatuses, directoryValues, formatPhone, friendlyError, fullDate, phoneMessage, phonePattern, seesAllEmployees, type ClientContactDraft, type ClientType } from '@/lib/crm-rules';
+import { applyClientPatch } from '@/lib/declension';
 import { changeContact, checkClientDuplicates, saveClient } from '@/lib/crm.functions';
+import { emptyOnly, innValid, partyFields } from '@/lib/inn';
+import { lookupInn } from '@/lib/inn.functions';
 import type { Client, DuplicateMatch } from '@/lib/crm-types';
 import { useCrm } from './store';
 import { DateField } from './date-field';
@@ -42,7 +44,7 @@ function initialValues(client: Client | undefined, employee: string, status: str
 
 export function ClientForm({ id, onClose }: { id?: string; onClose: () => void }) {
   const { data, refresh } = useCrm(); const { user } = useCrmAuth(); const navigate = useNavigate();
-  const save = useServerFn(saveClient); const check = useServerFn(checkClientDuplicates); const callContact = useServerFn(changeContact);
+  const save = useServerFn(saveClient); const check = useServerFn(checkClientDuplicates); const callContact = useServerFn(changeContact); const callLookup = useServerFn(lookupInn);
   const existing = id ? data?.clients.find(client => client.id === id) : undefined;
   const statuses = directoryValues(data?.directories ?? [], 'client_status'); const sources = directoryValues(data?.directories ?? [], 'client_source');
   const ownEmployee = data?.employees.find(employee => employee.user_id === user?.id)?.id ?? data?.employees[0]?.id ?? '';
@@ -54,6 +56,8 @@ export function ClientForm({ id, onClose }: { id?: string; onClose: () => void }
   const [folds, setFolds] = useState<Record<string, boolean>>(() => ({ 'Основная информация': true, 'Паспортные данные': Boolean(existing && (existing.passport_series || existing.passport_number || existing.passport_issued_by || existing.passport_issue_date || existing.passport_department_code || existing.birth_date)), 'Адреса': Boolean(existing && (existing.address || existing.actual_address || existing.postal_address)), 'Реквизиты': Boolean(existing && (existing.kpp || existing.account || existing.bik || existing.bank || existing.correspondent_account)) }));
   const [people, setPeople] = useState<PersonDraft[]>([]); const [picking, setPicking] = useState(false); const [personSearch, setPersonSearch] = useState('');
   const [error, setError] = useState(''); const [duplicates, setDuplicates] = useState<DuplicateMatch[]>([]); const [confirmed, setConfirmed] = useState(false);
+  const [innNote, setInnNote] = useState<{ kind: 'idle' | 'loading' | 'found' | 'missing' | 'error'; text?: string }>({ kind: 'idle' });
+  const innChecked = useRef(''); const innInFlight = useRef('');
   const mutation = useMutation({
     mutationFn: async ({ input, persons }: { input: ReturnType<typeof clientSchema.parse>; persons: ClientContactDraft[] }) => {
       if (!id && !confirmed) {
@@ -84,11 +88,33 @@ export function ClientForm({ id, onClose }: { id?: string; onClose: () => void }
   const organisation = type === 'Организация'; const entrepreneur = type === 'Индивидуальный предприниматель';
   const resetWarning = () => { setConfirmed(false); setDuplicates([]); };
   /** Fills the dependent fields while they still hold the previous suggestion, so manual corrections survive. */
-  const update = (name: string, value: string) => { resetWarning(); setValues(previous => {
-    const before = derivedClientFields(type, previous); const next = { ...previous, [name]: value }; const after = derivedClientFields(type, next);
-    for (const [key, suggestion] of Object.entries(after)) if (key !== name && ((previous[key] ?? '') === '' || previous[key] === before[key])) next[key] = suggestion;
-    return next;
-  }); };
+  const update = (name: string, value: string) => { resetWarning(); setValues(previous => applyClientPatch(type, previous, { [name]: value })); };
+  /** Тянет карточку из ЕГРЮЛ по ИНН и заполняет только пустые поля. force — повторный запрос кнопкой. */
+  const findInn = async (force = false) => {
+    const inn = (values['inn'] ?? '').trim();
+    if (!inn || innInFlight.current === inn) return;
+    if (!force && innChecked.current === inn) return;
+    if (!innValid(inn)) { setInnNote({ kind: 'error', text: 'ИНН не проходит проверку контрольной суммы' }); return; }
+    innInFlight.current = inn; setInnNote({ kind: 'loading' });
+    try {
+      const party = await callLookup({ data: { inn } });
+      innChecked.current = inn;
+      if (!party) { setInnNote({ kind: 'missing', text: 'В ЕГРЮЛ и ЕГРИП не найдено — заполните вручную' }); return; }
+      setValues(previous => applyClientPatch(type, previous, emptyOnly(previous, partyFields(party))));
+      setInnNote({ kind: 'found', text: `ЕГРЮЛ${party.actualAt ? ` на ${fullDate(party.actualAt)}` : ''}: ${party.statusLabel || 'статус не указан'}` });
+      toast.success('Данные подставлены из ЕГРЮЛ');
+    } catch (failure) {
+      setInnNote({ kind: 'error', text: friendlyError(failure instanceof Error ? failure : null, 'Сервис проверки ИНН недоступен') });
+    } finally { innInFlight.current = ''; }
+  };
+  const innField = (digits: number) => <label className="form-field">ИНН
+    <span className="inn-row">
+      <input className="field-input" aria-label="ИНН" name="inn" inputMode="numeric" maxLength={digits} value={values['inn'] ?? ''} placeholder={`${digits} цифр`}
+        onChange={event => { setInnNote({ kind: 'idle' }); update('inn', event.target.value.replace(/\D/g, '')); }} onBlur={() => void findInn()}/>
+      <Button type="button" variant="outline" size="sm" className="shrink-0" title="Заполнить карточку по данным ЕГРЮЛ" disabled={innNote.kind === 'loading' || !innValid(values['inn'] ?? '')} onClick={() => void findInn(true)}>{innNote.kind === 'loading' ? <LoaderCircle className="animate-spin"/> : <Search size={14}/>}Найти</Button>
+    </span>
+    <small className={innNote.kind === 'error' ? 'field-hint error' : 'field-hint'}>{innNote.text ?? 'Пустые поля заполнятся из ЕГРЮЛ или ЕГРИП'}</small>
+  </label>;
   const field = (name: string, label: string, options: { required?: boolean; full?: boolean; type?: string; future?: boolean; digits?: number; maxLength?: number; hint?: string; placeholder?: string } = {}) => <label className={`form-field ${options.full ? 'full' : ''}`}>{label}{options.required ? ' *' : ''}
     {options.type === 'date' ? <DateField name={name} value={values[name] ?? ''} required={options.required ?? false} future={options.future ?? true} onChange={value => update(name, value)}/> : <input className="field-input" name={name} type={options.type ?? 'text'} value={values[name] ?? ''} required={options.required} placeholder={options.placeholder} inputMode={options.digits ? 'numeric' : undefined} maxLength={options.digits ?? options.maxLength ?? 250} onChange={event => update(name, options.digits ? event.target.value.replace(/\D/g, '') : event.target.value)}/>}
     {options.hint && <small className="field-hint">{options.hint}</small>}</label>;
@@ -118,7 +144,7 @@ export function ClientForm({ id, onClose }: { id?: string; onClose: () => void }
         {section('Основная информация', organisation ? <>
           {field('name', 'Полное название', { required: true, full: true })}
           {field('short_name', 'Сокращённое название')}
-          {field('inn', 'ИНН', { digits: 10 })}
+          {innField(10)}
           <ListInput label="Рабочий телефон" kind="phone" values={phones} onChange={next => { setPhones(next); resetWarning(); }}/>
           {field('email', 'Электронная почта', { type: 'email' })}
           {field('general_director', 'ФИО руководителя')}
@@ -136,7 +162,7 @@ export function ClientForm({ id, onClose }: { id?: string; onClose: () => void }
           {field('name', 'Наименование для документов', { required: true, full: true, hint: auto })}
           {field('name_genitive', 'Наименование для документов в родительном падеже', { full: true, hint: auto })}
           {field('short_name', 'Сокращённое наименование', { hint: auto })}
-          {field('inn', 'ИНН', { digits: 12 })}
+          {innField(12)}
           {field('ogrn', 'ОГРНИП', { digits: 15 })}
           {field('website', 'Сайт')}
           <ListInput label="Рабочий телефон" kind="phone" values={phones} onChange={next => { setPhones(next); resetWarning(); }}/>
