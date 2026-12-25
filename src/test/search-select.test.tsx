@@ -54,6 +54,12 @@ describe('SearchSelect', () => {
     expect(onChange).toHaveBeenCalledWith('1');
   });
 
+  it('puts the cursor into the search as soon as the list opens', () => {
+    render(<SearchSelect label="Контрагент" value="" onChange={vi.fn()} options={clients} required/>);
+    fireEvent.click(screen.getByRole('button', { name: /Контрагент/ }));
+    expect(screen.getByRole('textbox', { name: 'Поиск: Контрагент' })).toHaveFocus();
+  });
+
   it('hides the empty row while the user is searching', () => {
     const onChange = vi.fn();
     render(<SearchSelect label="Контрагент" value="1" onChange={onChange} options={clients}/>);

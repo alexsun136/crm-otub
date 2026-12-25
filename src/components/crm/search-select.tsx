@@ -7,7 +7,7 @@ import { filterOptions, type SearchSelectOption } from '@/lib/search-select';
  * A picker for long lists: the closed control shows the chosen value, and the list is narrowed by
  * typing instead of scrolling through every record. Required fields stay controlled by the form.
  */
-export function SearchSelect({ label, name, value, onChange, options, required = false, disabled = false, placeholder = 'Не выбрано', searchPlaceholder = 'Поиск по названию', emptyText = 'Ничего не найдено' }: {
+export function SearchSelect({ label, name, value, onChange, options, required = false, disabled = false, placeholder = 'Не выбрано', searchPlaceholder = 'Поиск по названию или ИНН', emptyText = 'Ничего не найдено' }: {
   label: string; name?: string; value: string; onChange: (value: string) => void; options: SearchSelectOption[];
   required?: boolean; disabled?: boolean; placeholder?: string; searchPlaceholder?: string; emptyText?: string;
 }) {
@@ -21,6 +21,9 @@ export function SearchSelect({ label, name, value, onChange, options, required =
   const rows = query.trim() ? filtered : [{ value: '', label: placeholder }, ...options];
   const selected = options.find(option => option.value === value);
   const activeRow = rows[Math.min(active, rows.length - 1)];
+  // Radix не фокусирует содержимое поповера (onOpenAutoFocus отменён), поэтому курсор ставим сами:
+  // иначе после открытия фокус остаётся на кнопке и набирать поиск нельзя без лишнего клика.
+  const focusSearch = (node: HTMLInputElement | null) => node?.focus();
 
   useEffect(() => {
     if (!open) return;
@@ -65,7 +68,7 @@ export function SearchSelect({ label, name, value, onChange, options, required =
       <PopoverContent align="start" className="search-select-popover" onOpenAutoFocus={event => event.preventDefault()}>
         <div className="search-select-search">
           <Search size={14} aria-hidden="true" />
-          <input autoFocus value={query} onChange={event => { setQuery(event.target.value); setActive(0); }} onKeyDown={key}
+          <input ref={focusSearch} value={query} onChange={event => { setQuery(event.target.value); setActive(0); }} onKeyDown={key}
             placeholder={searchPlaceholder} aria-label={`Поиск: ${label}`} aria-controls={`${id}-list`} aria-autocomplete="list"/>
         </div>
         <div className="search-select-list" ref={list} role="listbox" id={`${id}-list`} aria-labelledby={`${id}-label`}>
