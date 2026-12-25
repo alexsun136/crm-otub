@@ -95,21 +95,28 @@ export const changeDirectory = createServerFn({ method: 'POST' }).middleware([re
 // The employee sets the password personally through a one-time link sent to their e-mail; nobody else ever knows it.
 const appOrigin = z.url().max(200).refine(value => /^https?:\/\/[^/]+$/.test(value), 'Неверный адрес приложения');
 const employeeDate = z.union([z.iso.date('Укажите дату в формате ДД.ММ.ГГГГ'), z.literal('')]).default('');
-export const employeeSchema = z.object({
+// Поля карточки сотрудника одинаковы при создании и при правке: они и проверяются один раз.
+const employeeCard = {
   name: z.string().trim().min(1, 'Укажите имя и фамилию').max(120),
-  email: z.email('Укажите корректную электронную почту').max(255),
   job_title: z.string().trim().max(120).default('Менеджер'),
   phone: z.string().trim().max(40, 'Телефон — не длиннее 40 символов').default(''),
   extension: z.string().trim().max(20, 'Добавочный номер — не длиннее 20 символов').default(''),
   birth_date: employeeDate,
   hired_at: employeeDate,
-  role: z.enum(employeeRoles),
-  origin: appOrigin,
-}).superRefine((employee, ctx) => {
+};
+const birthBeforeHire = (employee: { birth_date: string; hired_at: string }, ctx: z.RefinementCtx) => {
   if (employee.birth_date && employee.hired_at && employee.birth_date > employee.hired_at) {
     ctx.addIssue({ code: 'custom', path: ['birth_date'], message: 'Дата рождения не может быть позже даты приёма на работу' });
   }
-});
+};
+export const employeeSchema = z.object({
+  ...employeeCard,
+  email: z.email('Укажите корректную электронную почту').max(255),
+  role: z.enum(employeeRoles),
+  origin: appOrigin,
+}).superRefine(birthBeforeHire);
+/** Правка существующей карточки: почта и роль меняются отдельно — здесь только личные данные и должность. */
+export const employeeEditSchema = z.object({ id: z.uuid(), ...employeeCard }).superRefine(birthBeforeHire);
 // Accounts are created only here: public sign-up is disabled, so the admin check below is the single entry point for new employees.
 export const createEmployee = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => employeeSchema.parse(input)).handler(async ({ data, context }) => {
   await requireAdmin(context.supabase, context.userId);
@@ -125,6 +132,20 @@ export const createEmployee = createServerFn({ method: 'POST' }).middleware([req
   if (!extras) { const minimal = await supabaseAdmin.from('employees').update({ job_title: data.job_title || 'Менеджер' }).eq('user_id', uid); if (minimal.error) throw new Error(friendlyError(minimal.error)); }
   if (data.role !== 'manager') { const r = await supabaseAdmin.from('user_roles').update({ role: data.role }).eq('user_id', uid); if (r.error) throw new Error(friendlyError(r.error)); }
   return { success: true, extras };
+});
+export const saveEmployee = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => employeeEditSchema.parse(input)).handler(async ({ data, context }) => {
+  await requireAdmin(context.supabase, context.userId);
+  const { id: employeeId, ...card } = data;
+  const saved = await context.supabase.from('employees').update({ name: card.name, job_title: card.job_title || 'Менеджер', phone: card.phone, extension: card.extension, birth_date: card.birth_date || null, hired_at: card.hired_at || null }).eq('id', employeeId).eq('demo', false).select('user_id').maybeSingle();
+  if (saved.error) throw new Error(friendlyError(saved.error));
+  if (!saved.data) throw new Error('Сотрудник не найден');
+  // Имя в шапке берётся из профиля: держим его таким же, как в карточке. Карточка уже сохранена, поэтому сбой профиля только пишем в лог.
+  if (saved.data.user_id) {
+    const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+    const profile = await supabaseAdmin.from('profiles').update({ display_name: card.name }).eq('id', saved.data.user_id);
+    if (profile.error) console.error('[crm] profile rename failed', profile.error.message);
+  }
+  return { success: true };
 });
 export const sendPasswordLink = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ user_id: z.uuid(), origin: appOrigin }).parse(input)).handler(async ({ data, context }) => {
   await requireAdmin(context.supabase, context.userId);
