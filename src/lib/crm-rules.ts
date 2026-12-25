@@ -118,7 +118,11 @@ export function compareProposalsCreated(a: { created_at: string; number: string;
 }
 export const todayDate = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Moscow' });
 export const pageHead = (title: string) => ({ meta: [{ title: `${title} · Управление Безопасности` }, { name: 'description', content: `${title} — CRM учебного центра «Управление Безопасности».` }, { property: 'og:title', content: `${title} · Управление Безопасности` }, { property: 'og:description', content: `Рабочее пространство учебного центра: ${title.toLowerCase()}.` }, { property: 'og:type', content: 'website' }, { name: 'twitter:card', content: 'summary_large_image' }] });
-export const roleNames = { admin: 'Администратор', leader: 'Руководитель', manager: 'Менеджер' } as const;
+export const roleNames = { admin: 'Администратор', leader: 'Руководитель', manager: 'Менеджер', accountant: 'Бухгалтер', methodist: 'Методист' } as const;
+/** Администратор и руководитель видят всех сотрудников; менеджер, бухгалтер и методист — только себя. */
+export const seesAllEmployees = (role: string | undefined) => role === 'admin' || role === 'leader';
+/** База ещё без колонок карточки сотрудника (миграция не применена): это не поломка создания, поля просто некуда писать. */
+export const missingEmployeeCardColumns = (error: { code?: string; message?: string } | null | undefined) => !!error && (error.code === 'PGRST204' || error.code === '42703' || /Could not find the '(birth_date|hired_at|extension)' column|column "(birth_date|hired_at|extension)"/.test(error.message ?? ''));
 export const accessClosed = 'Доступ к системе закрыт. Обратитесь к администратору.';
 export const saveFailed = 'Не удалось сохранить данные. Повторите попытку.';
 export const loadFailed = 'Не удалось загрузить данные. Проверьте подключение и повторите попытку.';

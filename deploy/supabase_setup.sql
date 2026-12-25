@@ -1,6 +1,7 @@
 -- ============================================================
 --  CRM Otub — полная схема базы для нового проекта Supabase
 --  Сгенерировано из drizzle/migrations/*.sql (33 миграции, по порядку)
+--  Плюс migrations/2026-12-25: вид документооборота и карточка сотрудника
 --  Запускать в Supabase → SQL Editor → New query → Run
 --  Всё выполняется в одной транзакции: при ошибке ничего не применится.
 -- ============================================================
@@ -1676,6 +1677,76 @@ insert into storage.buckets (id, name, public)
 values ('crm-documents', 'crm-documents', false),
        ('client-files',   'client-files',   false)
 on conflict (id) do nothing;
+
+-- ─────────────── 2026-12-25_contract_document_flow.sql ───────────────
+-- ============================================================
+--  Вид документооборота по договору: бумажный или ЭДО,
+--  оператор ЭДО и идентификатор участника.
+--  Запускать в Supabase → SQL Editor → Run. Только добавление
+--  колонок: существующие строки получают пустые значения.
+-- ============================================================
+
+alter table public.documents
+  add column if not exists document_flow text not null default ''
+    check (document_flow in ('', 'Бумажный', 'ЭДО')),
+  add column if not exists edo_operator text not null default ''
+    check (edo_operator in ('', 'КОНТУР ДИАЛОГ', 'ТЕНЗОР', 'КАЛУГА АСТРАЛ', 'ТАКСКОМ', 'ДРУГОЕ')),
+  add column if not exists edo_identifier text not null default ''
+    check (length(edo_identifier) <= 200);
+
+-- Согласованность: бумажный обмен не хранит реквизиты ЭДО, а ЭДО без оператора неполон.
+alter table public.documents
+  drop constraint if exists documents_edo_consistency;
+alter table public.documents
+  add constraint documents_edo_consistency check (
+    (document_flow in ('', 'Бумажный') and edo_operator = '' and edo_identifier = '')
+    or
+    (document_flow = 'ЭДО' and edo_operator <> '')
+  );
+
+-- Проверка результата
+select column_name, data_type, column_default
+  from information_schema.columns
+ where table_schema = 'public' and table_name = 'documents'
+   and column_name in ('document_flow', 'edo_operator', 'edo_identifier')
+ order by column_name;
+
+-- ─────────────── 2026-12-25_employee_roles_and_card.sql ───────────────
+-- ============================================================
+--  Роли «Бухгалтер» и «Методист» + поля карточки сотрудника.
+--  Новые роли пока без прав: все проверки доступа смотрят на
+--  admin/leader, поэтому бухгалтер и методист работают как менеджеры.
+--  Запускать в Supabase → SQL Editor → Run.
+-- ============================================================
+
+alter type public.app_role add value if not exists 'accountant';
+alter type public.app_role add value if not exists 'methodist';
+
+alter table public.employees
+  add column if not exists birth_date date,
+  add column if not exists hired_at date,
+  add column if not exists extension text not null default ''
+    check (length(extension) <= 20);
+
+-- Сотрудник не может родиться позже, чем принят на работу: проверка держит карточку непротиворечивой.
+alter table public.employees
+  drop constraint if exists employees_birth_before_hire;
+alter table public.employees
+  add constraint employees_birth_before_hire check (
+    birth_date is null or hired_at is null or birth_date <= hired_at
+  );
+
+-- Проверка результата. Значения enum читаем из каталога: использовать новые метки
+-- в той же транзакции, где они добавлены, PostgreSQL не разрешает.
+select e.enumlabel as role
+  from pg_enum e join pg_type t on t.oid = e.enumtypid
+ where t.typname = 'app_role'
+ order by e.enumsortorder;
+select column_name, data_type
+  from information_schema.columns
+ where table_schema = 'public' and table_name = 'employees'
+   and column_name in ('birth_date', 'hired_at', 'extension')
+ order by column_name;
 
 commit;
 

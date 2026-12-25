@@ -943,9 +943,12 @@ export type Database = {
       employees: {
         Row: {
           active: boolean
+          birth_date: string | null
           created_at: string
           demo: boolean
           email: string
+          extension: string
+          hired_at: string | null
           id: string
           job_title: string
           name: string
@@ -955,9 +958,12 @@ export type Database = {
         ComputedFields: never
         Insert: {
           active?: boolean
+          birth_date?: string | null
           created_at?: string
           demo?: boolean
           email?: string
+          extension?: string
+          hired_at?: string | null
           id?: string
           job_title?: string
           name: string
@@ -966,9 +972,12 @@ export type Database = {
         }
         Update: {
           active?: boolean
+          birth_date?: string | null
           created_at?: string
           demo?: boolean
           email?: string
+          extension?: string
+          hired_at?: string | null
           id?: string
           job_title?: string
           name?: string
@@ -1485,7 +1494,7 @@ export type Database = {
       }
     }
     Enums: {
-      app_role: "admin" | "leader" | "manager"
+      app_role: "admin" | "leader" | "manager" | "accountant" | "methodist"
     }
     CompositeTypes: {
       [_ in never]: never

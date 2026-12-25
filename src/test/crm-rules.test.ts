@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clientContactDraftSchema, fullDate, shortDate, compareDocuments, compareProposalsCreated, mainContactLink, canAccess, directoryValues, directoryValueByBehavior, isOverdue, proposalTotal, lineSchema } from '@/lib/crm-rules';
+import { clientContactDraftSchema, fullDate, shortDate, compareDocuments, compareProposalsCreated, mainContactLink, canAccess, seesAllEmployees, missingEmployeeCardColumns, directoryValues, directoryValueByBehavior, isOverdue, proposalTotal, lineSchema } from '@/lib/crm-rules';
 describe('CRM rules', () => {
   it('calculates each position by listeners and price, not hours', () => { expect(proposalTotal([{ quantity: 12, price: 2500 }, { quantity: 3, price: 1500 }])).toBe(34500); });
   it('managers only access owned records', () => { expect(canAccess('other', 'me', 'manager')).toBe(false); expect(canAccess('me', 'me', 'manager')).toBe(true); });
@@ -11,7 +11,14 @@ describe('CRM rules', () => {
   it('requires a program name and a non-negative quantity', () => { expect(lineSchema.safeParse({ name: '', hours: 16, quantity: 1, price: 2500 }).success).toBe(false); expect(lineSchema.safeParse({ name: 'Охрана труда', hours: 16, quantity: -1, price: 2500 }).success).toBe(false); });
 });import { friendlyError, roleNames } from '@/lib/crm-rules';
 describe('access and error rules', () => {
-  it('has exactly three roles', () => { expect(roleNames).toEqual({ admin: 'Администратор', leader: 'Руководитель', manager: 'Менеджер' }); });
+  it('keeps accountant and methodist at manager level until rights are assigned', () => { expect(seesAllEmployees('accountant')).toBe(false); expect(seesAllEmployees('methodist')).toBe(false); expect(seesAllEmployees('manager')).toBe(false); expect(seesAllEmployees('leader')).toBe(true); expect(seesAllEmployees('admin')).toBe(true); });
+  it('tells a missing employee-card column apart from other database errors', () => {
+    expect(missingEmployeeCardColumns({ code: 'PGRST204', message: "Could not find the 'birth_date' column of 'employees' in the schema cache" })).toBe(true);
+    expect(missingEmployeeCardColumns({ message: 'column "extension" of relation "employees" does not exist' })).toBe(true);
+    expect(missingEmployeeCardColumns({ code: '42501', message: 'new row violates row-level security policy' })).toBe(false);
+    expect(missingEmployeeCardColumns(null)).toBe(false);
+  });
+  it('names every role, including accountant and methodist', () => { expect(roleNames).toEqual({ admin: 'Администратор', leader: 'Руководитель', manager: 'Менеджер', accountant: 'Бухгалтер', methodist: 'Методист' }); });
   it('explains a denied direct request instead of leaking database text', () => { expect(friendlyError({ message: 'new row violates row-level security policy for table "clients"', code: '42501' })).toBe('Недостаточно прав для этого действия'); });
   it('keeps the rule text raised by the database', () => { expect(friendlyError({ message: 'Нельзя изменить собственную роль', code: 'P0001' })).toBe('Нельзя изменить собственную роль'); });
   it('never shows technical English text to the employee', () => { expect(friendlyError({ message: 'TypeError: Failed to fetch' })).toBe('Не удалось сохранить данные. Повторите попытку.'); });

@@ -11,7 +11,7 @@ import { Plus, Trash2, LoaderCircle, LockKeyhole, Download, Printer, FileText } 
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import { directoryValues, money, proposalTotal, todayDate, lineSchema, friendlyError, selectableServices } from '@/lib/crm-rules';
+import { directoryValues, money, proposalTotal, todayDate, lineSchema, friendlyError, selectableServices, seesAllEmployees } from '@/lib/crm-rules';
 import { saveRecord, saveSchema } from '@/lib/crm.functions';
 import type { Document, Line } from '@/lib/crm-types';
 import { useCrm } from './store';
@@ -51,7 +51,7 @@ function RecordForm({ form, onClose }: { form: FormState; onClose: () => void })
   const mutation = useMutation({ mutationFn: (input: unknown) => save({ data: input }), onSuccess: () => { refresh(); toast.success(form.id ? 'Изменения сохранены' : 'Запись создана'); onClose(); }, onError: e => setError(friendlyError(e)) });
   if(!data) return <LoaderCircle className="animate-spin"/>;
   const role = data.roles.find(r => r.user_id === user?.id)?.role;
-  const employees = role === 'manager' ? data.employees.filter(e => e.user_id === user?.id) : data.employees;
+  const employees = seesAllEmployees(role) ? data.employees : data.employees.filter(e => e.user_id === user?.id);
   const blankLine = (quantity: number): Line => ({ name: '', doc: '', hours: 0, quantity, price: 0, unit: 'Услуга', currency: 'Рубль' });
   // A framework contract keeps names and prices only; services of the source proposal are copied that way or left out.
   const reshape = (kind: string, before: string, type: string, mode: string) => {

@@ -2,7 +2,7 @@ import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
 import { publicClient, readCrm, requireAdmin, requireDirectoryValue, saveClientRecord, findDuplicates, changeContactRecord, storeClientFile, clientFileAction, saveTemplateRecord, templateAction, generateProposal, proposalFileUrl, proposalPreview } from './crm.server';
-import { lineSchema, friendlyError, directionSchema, serviceSchema, clientSchema, contactActionSchema, duplicateProbeSchema } from './crm-rules';
+import { lineSchema, friendlyError, directionSchema, serviceSchema, clientSchema, contactActionSchema, duplicateProbeSchema, missingEmployeeCardColumns } from './crm-rules';
 import { contractTypes, frameworkLines, frameworkType, lineProblems } from './contract';
 import { documentStatusKind, tenderFields, tenderProblems, tenderStatuses } from './tender';
 const text = z.string().trim().max(3000).default('');
@@ -72,7 +72,8 @@ export const changeState = createServerFn({ method: 'POST' }).middleware([requir
   if (result.error) throw new Error(friendlyError(result.error)); return result.data;
 });
 export const saveProfile = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ display_name: z.string().trim().min(1).max(120), phone: z.string().max(40) }).parse(input)).handler(async ({ data, context }) => { const result = await context.supabase.from('profiles').update(data).eq('id', context.userId); if (result.error) throw new Error(friendlyError(result.error)); const e = await context.supabase.from('employees').update({ name: data.display_name, phone: data.phone }).eq('user_id', context.userId); if(e.error) throw new Error(friendlyError(e.error)); return { success: true }; });
-export const changeRole = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ user_id: z.uuid(), role: z.enum(['admin','leader','manager']) }).parse(input)).handler(async ({ data, context }) => { await requireAdmin(context.supabase, context.userId); if(data.user_id === context.userId) throw new Error('Нельзя изменить собственную роль'); const r = await context.supabase.from('user_roles').update({ role: data.role }).eq('user_id', data.user_id).select('id').single(); if(r.error) throw new Error(friendlyError(r.error)); return { success: true }; });
+export const employeeRoles = ['manager', 'accountant', 'methodist', 'leader', 'admin'] as const;
+export const changeRole = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ user_id: z.uuid(), role: z.enum(employeeRoles) }).parse(input)).handler(async ({ data, context }) => { await requireAdmin(context.supabase, context.userId); if(data.user_id === context.userId) throw new Error('Нельзя изменить собственную роль'); const r = await context.supabase.from('user_roles').update({ role: data.role }).eq('user_id', data.user_id).select('id').single(); if(r.error) throw new Error(friendlyError(r.error)); return { success: true }; });
 export const getLogo = createServerFn({ method: 'GET' }).handler(async () => { const r = await publicClient().from('app_settings').select('logo_url').eq('id', true).maybeSingle(); return { logo: r.data?.logo_url ?? null }; });
 export const saveLogo = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ logo: z.string().max(700000).regex(/^data:image\/(png|jpeg|webp|svg\+xml);base64,/, 'Неподдерживаемый формат').nullable() }).parse(input)).handler(async ({ data, context }) => { await requireAdmin(context.supabase, context.userId); const r = await context.supabase.from('app_settings').update({ logo_url: data.logo, updated_at: new Date().toISOString() }).eq('id', true).select('id').single(); if (r.error) throw new Error(friendlyError(r.error)); return { success: true }; });
 export const directorySchema = z.discriminatedUnion('action', [
@@ -93,7 +94,22 @@ export const changeDirectory = createServerFn({ method: 'POST' }).middleware([re
 });
 // The employee sets the password personally through a one-time link sent to their e-mail; nobody else ever knows it.
 const appOrigin = z.url().max(200).refine(value => /^https?:\/\/[^/]+$/.test(value), 'Неверный адрес приложения');
-export const employeeSchema = z.object({ name: z.string().trim().min(1, 'Укажите имя и фамилию').max(120), email: z.email('Укажите корректную электронную почту').max(255), job_title: z.string().trim().max(120).default('Менеджер'), role: z.enum(['admin','leader','manager']), origin: appOrigin });
+const employeeDate = z.union([z.iso.date('Укажите дату в формате ДД.ММ.ГГГГ'), z.literal('')]).default('');
+export const employeeSchema = z.object({
+  name: z.string().trim().min(1, 'Укажите имя и фамилию').max(120),
+  email: z.email('Укажите корректную электронную почту').max(255),
+  job_title: z.string().trim().max(120).default('Менеджер'),
+  phone: z.string().trim().max(40, 'Телефон — не длиннее 40 символов').default(''),
+  extension: z.string().trim().max(20, 'Добавочный номер — не длиннее 20 символов').default(''),
+  birth_date: employeeDate,
+  hired_at: employeeDate,
+  role: z.enum(employeeRoles),
+  origin: appOrigin,
+}).superRefine((employee, ctx) => {
+  if (employee.birth_date && employee.hired_at && employee.birth_date > employee.hired_at) {
+    ctx.addIssue({ code: 'custom', path: ['birth_date'], message: 'Дата рождения не может быть позже даты приёма на работу' });
+  }
+});
 // Accounts are created only here: public sign-up is disabled, so the admin check below is the single entry point for new employees.
 export const createEmployee = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => employeeSchema.parse(input)).handler(async ({ data, context }) => {
   await requireAdmin(context.supabase, context.userId);
@@ -101,9 +117,14 @@ export const createEmployee = createServerFn({ method: 'POST' }).middleware([req
   const created = await supabaseAdmin.auth.admin.inviteUserByEmail(data.email, { data: { display_name: data.name }, redirectTo: `${data.origin}/reset-password?setup=1` });
   if (created.error || !created.data.user) { const m = created.error?.message ?? ''; console.error('[crm] create employee failed', m); throw new Error(/already|registered|exists/i.test(m) ? 'Сотрудник с такой почтой уже есть' : /rate limit/i.test(m) ? 'Слишком много писем за час. Повторите попытку позже.' : 'Не удалось создать учётную запись. Повторите попытку.'); }
   const uid = created.data.user.id;
-  const e = await supabaseAdmin.from('employees').update({ job_title: data.job_title || 'Менеджер' }).eq('user_id', uid); if (e.error) throw new Error(friendlyError(e.error));
+  const e = await supabaseAdmin.from('employees').update({ job_title: data.job_title || 'Менеджер', phone: data.phone, extension: data.extension, birth_date: data.birth_date || null, hired_at: data.hired_at || null }).eq('user_id', uid);
+  // Пока миграция карточки не применена, приглашение не должно срываться: сотрудника создаём с должностью,
+  // а телефон и даты просим внести после миграции.
+  const extras = !e.error;
+  if (e.error && !missingEmployeeCardColumns(e.error)) throw new Error(friendlyError(e.error));
+  if (!extras) { const minimal = await supabaseAdmin.from('employees').update({ job_title: data.job_title || 'Менеджер' }).eq('user_id', uid); if (minimal.error) throw new Error(friendlyError(minimal.error)); }
   if (data.role !== 'manager') { const r = await supabaseAdmin.from('user_roles').update({ role: data.role }).eq('user_id', uid); if (r.error) throw new Error(friendlyError(r.error)); }
-  return { success: true };
+  return { success: true, extras };
 });
 export const sendPasswordLink = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ user_id: z.uuid(), origin: appOrigin }).parse(input)).handler(async ({ data, context }) => {
   await requireAdmin(context.supabase, context.userId);

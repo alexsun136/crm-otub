@@ -6,7 +6,7 @@ import { AlertTriangle, ChevronDown, LoaderCircle, Plus, UserPlus, X } from 'luc
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { clientContactDraftSchema, clientSchema, clientTypes, contactLinkStatuses, directoryValues, formatPhone, friendlyError, phoneMessage, phonePattern, type ClientContactDraft, type ClientType } from '@/lib/crm-rules';
+import { clientContactDraftSchema, clientSchema, clientTypes, contactLinkStatuses, directoryValues, formatPhone, friendlyError, phoneMessage, phonePattern, seesAllEmployees, type ClientContactDraft, type ClientType } from '@/lib/crm-rules';
 import { derivedClientFields } from '@/lib/declension';
 import { changeContact, checkClientDuplicates, saveClient } from '@/lib/crm.functions';
 import type { Client, DuplicateMatch } from '@/lib/crm-types';
@@ -80,7 +80,7 @@ export function ClientForm({ id, onClose }: { id?: string; onClose: () => void }
   });
   if (!data) return <LoaderCircle className="animate-spin"/>;
   const role = data.roles.find(entry => entry.user_id === user?.id)?.role;
-  const employees = role === 'manager' ? data.employees.filter(employee => employee.user_id === user?.id) : data.employees.filter(employee => !employee.demo);
+  const employees = seesAllEmployees(role) ? data.employees.filter(employee => !employee.demo) : data.employees.filter(employee => employee.user_id === user?.id);
   const organisation = type === 'Организация'; const entrepreneur = type === 'Индивидуальный предприниматель';
   const resetWarning = () => { setConfirmed(false); setDuplicates([]); };
   /** Fills the dependent fields while they still hold the previous suggestion, so manual corrections survive. */
