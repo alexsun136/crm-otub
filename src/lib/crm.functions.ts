@@ -159,6 +159,33 @@ export const sendPasswordLink = createServerFn({ method: 'POST' }).middleware([r
   if (sent.error) { console.error('[crm] password link failed', sent.error.message); throw new Error(/rate limit/i.test(sent.error.message) ? 'Слишком много писем за час. Повторите попытку позже.' : 'Не удалось отправить письмо. Повторите попытку.'); }
   return { success: true };
 });
+/**
+ * Администратор задаёт сотруднику новый пароль. Пароль не сохраняется в CRM и не пишется в логи:
+ * он сразу уходит в Supabase Auth через сервисную роль. Свой пароль здесь менять нельзя — для этого
+ * в настройках профиля есть форма со сменой текущего пароля.
+ */
+export const setEmployeePassword = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({
+    user_id: z.uuid(),
+    password: z.string().min(8, 'Пароль должен быть не короче 8 символов').max(64, 'Пароль — не длиннее 64 символов'),
+  }).parse(input))
+  .handler(async ({ data, context }) => {
+    await requireAdmin(context.supabase, context.userId);
+    if (data.user_id === context.userId) throw new Error('Свой пароль меняйте в настройках профиля');
+    const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+    const employee = await supabaseAdmin.from('employees').select('active,demo').eq('user_id', data.user_id).maybeSingle();
+    if (employee.error) throw new Error(friendlyError(employee.error));
+    if (!employee.data || employee.data.demo) throw new Error('Сотрудник не найден');
+    if (!employee.data.active) throw new Error('Доступ сотрудника заблокирован. Сначала верните доступ.');
+    const updated = await supabaseAdmin.auth.admin.updateUserById(data.user_id, { password: data.password });
+    if (updated.error) {
+      console.error('[crm] set employee password failed', updated.error.message);
+      throw new Error(/weak|pwned|leaked|strength/i.test(updated.error.message) ? 'Пароль слишком простой, выберите другой'
+        : /same|different/i.test(updated.error.message) ? 'Новый пароль должен отличаться от текущего'
+        : 'Не удалось изменить пароль. Повторите попытку.');
+    }
+    return { success: true };
+  });
 /** Lets an employee build documents with the signature and stamp. Admins always can, so their row is left alone; the role trigger also refuses a change of one's own row. */
 export const setFacsimileAccess = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ user_id: z.uuid(), allowed: z.boolean() }).parse(input)).handler(async ({ data, context }) => {
   await requireAdmin(context.supabase, context.userId);
