@@ -31,8 +31,8 @@ export function isOverdue(task: { due_date: string; status: string }, today: str
 export function canAccess(owner: string | null, user: string, role: string) { return owner === user || role === 'admin' || role === 'leader'; }
 /** Счета договора и их файлы ведёт только бухгалтер и администратор (RLS contract_invoices_* и серверная проверка загрузки). */
 export const managesInvoices = (role: string | undefined) => role === 'accountant' || role === 'admin';
-/** Файлы договора кроме счетов загружает и удаляет ответственный менеджер (владелец) и администратор. */
-export const managesContractFiles = (ownerId: string | null | undefined, userId: string | null | undefined, role: string | undefined) => (!!ownerId && !!userId && ownerId === userId) || role === 'admin';
+/** Файлы договора кроме счетов загружает и удаляет ответственный менеджер (владелец), руководитель и администратор. */
+export const managesContractFiles = (ownerId: string | null | undefined, userId: string | null | undefined, role: string | undefined) => (!!ownerId && !!userId && ownerId === userId) || role === 'admin' || role === 'leader';
 /** Файл относится к счёту: по ссылке на счёт или по виду «invoice» — оба признака закрываем одной проверкой. */
 export const isInvoiceFile = (file: { invoice_id: string | null; kind: string }) => file.invoice_id !== null || file.kind === 'invoice';
 export const clientTypes = ['Организация', 'Индивидуальный предприниматель', 'Физическое лицо'] as const;

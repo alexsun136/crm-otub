@@ -69,18 +69,21 @@ describe('кнопки карточки договора по ролям', () =>
     expect(button('Добавить счёт')).toBeVisible();
   });
 
-  it('руководитель меняет договор и соглашения, но не счета и не файлы', () => {
+  it('руководитель меняет договор, соглашения и файлы, но не счета', () => {
     show('leader');
     expect(screen.getByRole('button', { name: /Изменить/ })).toBeEnabled();
     tab(/Бухгалтерия/);
     expect(button('Добавить счёт')).not.toBeInTheDocument();
-    expect(button('Загрузить акт')).not.toBeInTheDocument();
+    expect(button('Файл счёта')).not.toBeInTheDocument();
+    expect(button('Удалить Скан счёта.pdf')).not.toBeInTheDocument();
+    expect(button('Загрузить акт')).toBeVisible();
+    expect(button('Удалить Акт.docx')).toBeVisible();
     tab('Файлы и сканы');
-    expect(button('Загрузить файл')).not.toBeInTheDocument();
+    expect(button('Загрузить файл')).toBeVisible();
     tab(/Доп\. соглашения/);
     expect(button('Создать дополнительное соглашение')).toBeVisible();
     expect(button('Сформировать соглашение')).toBeVisible();
-    expect(button('Скан соглашения')).not.toBeInTheDocument();
+    expect(button('Скан соглашения')).toBeVisible();
   });
 
   it('администратор делает всё', () => {

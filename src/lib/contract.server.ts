@@ -104,7 +104,7 @@ export async function storeContractFile(db: Db, userId: string, input: ContractU
   // Запись идёт сервисной ролью (0024), поэтому проверка здесь обязательна.
   const role = await callerRole(db, userId);
   if (input.invoiceId || kind === 'invoice') { if (!managesInvoices(role)) throw new Error('Файлы счёта добавляет бухгалтер или администратор'); }
-  else if (!managesContractFiles(doc.owner_id, userId, role)) throw new Error('Файлы договора загружает ответственный менеджер или администратор');
+  else if (!managesContractFiles(doc.owner_id, userId, role)) throw new Error('Файлы договора загружает ответственный менеджер, руководитель или администратор');
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
   const path = `contracts/${doc.id}/${crypto.randomUUID()}`;
   const uploaded = await supabaseAdmin.storage.from(documentBucket).upload(path, input.file, { contentType: input.file.type || 'application/octet-stream' });

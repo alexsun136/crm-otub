@@ -12,7 +12,7 @@
 --     бухгалтер и администратор.
 --   * contract_files — читает менеджер своего договора, бухгалтер,
 --     руководитель, администратор; файлы кроме счетов добавляет/меняет/
---     удаляет владелец договора и администратор; файлы счёта
+--     удаляет владелец договора, руководитель и администратор; файлы счёта
 --     (invoice_id не пуст) — только бухгалтер и администратор.
 --     INSERT/UPDATE у authenticated отозваны миграцией 0024: записи
 --     создаёт сервер сервисной ролью, те же проверки добавлены в код.
@@ -111,7 +111,7 @@ USING (
 
 -- 4. Файлы договора. Чтение — по видимости договора. Запись/удаление:
 --    файл счёта (invoice_id не пуст либо kind='invoice') — бухгалтер и
---    администратор; прочий файл — владелец договора и администратор.
+--    администратор; прочий файл — владелец договора, руководитель и администратор.
 --    INSERT/UPDATE отозваны у authenticated (0024): политики держим
 --    согласованными с серверными проверками на случай будущих грантов.
 DROP POLICY IF EXISTS contract_files_access ON public.contract_files;
@@ -124,7 +124,7 @@ WITH CHECK (
   document_id IN (SELECT id FROM public.documents WHERE NOT demo)
   AND (
     ((invoice_id IS NOT NULL OR kind = 'invoice') AND (SELECT public.has_role((SELECT auth.uid()), 'accountant'::public.app_role) OR public.has_role((SELECT auth.uid()), 'admin'::public.app_role)))
-    OR (invoice_id IS NULL AND kind <> 'invoice' AND (EXISTS (SELECT 1 FROM public.documents d WHERE d.id = document_id AND d.owner_id = (SELECT auth.uid())) OR (SELECT public.has_role((SELECT auth.uid()), 'admin'::public.app_role))))
+    OR (invoice_id IS NULL AND kind <> 'invoice' AND (EXISTS (SELECT 1 FROM public.documents d WHERE d.id = document_id AND d.owner_id = (SELECT auth.uid())) OR (SELECT public.is_supervisor())))
   )
 );
 
@@ -133,14 +133,14 @@ USING (
   document_id IN (SELECT id FROM public.documents WHERE NOT demo)
   AND (
     ((invoice_id IS NOT NULL OR kind = 'invoice') AND (SELECT public.has_role((SELECT auth.uid()), 'accountant'::public.app_role) OR public.has_role((SELECT auth.uid()), 'admin'::public.app_role)))
-    OR (invoice_id IS NULL AND kind <> 'invoice' AND (EXISTS (SELECT 1 FROM public.documents d WHERE d.id = document_id AND d.owner_id = (SELECT auth.uid())) OR (SELECT public.has_role((SELECT auth.uid()), 'admin'::public.app_role))))
+    OR (invoice_id IS NULL AND kind <> 'invoice' AND (EXISTS (SELECT 1 FROM public.documents d WHERE d.id = document_id AND d.owner_id = (SELECT auth.uid())) OR (SELECT public.is_supervisor())))
   )
 )
 WITH CHECK (
   document_id IN (SELECT id FROM public.documents WHERE NOT demo)
   AND (
     ((invoice_id IS NOT NULL OR kind = 'invoice') AND (SELECT public.has_role((SELECT auth.uid()), 'accountant'::public.app_role) OR public.has_role((SELECT auth.uid()), 'admin'::public.app_role)))
-    OR (invoice_id IS NULL AND kind <> 'invoice' AND (EXISTS (SELECT 1 FROM public.documents d WHERE d.id = document_id AND d.owner_id = (SELECT auth.uid())) OR (SELECT public.has_role((SELECT auth.uid()), 'admin'::public.app_role))))
+    OR (invoice_id IS NULL AND kind <> 'invoice' AND (EXISTS (SELECT 1 FROM public.documents d WHERE d.id = document_id AND d.owner_id = (SELECT auth.uid())) OR (SELECT public.is_supervisor())))
   )
 );
 
@@ -149,7 +149,7 @@ USING (
   document_id IN (SELECT id FROM public.documents WHERE NOT demo)
   AND (
     ((invoice_id IS NOT NULL OR kind = 'invoice') AND (SELECT public.has_role((SELECT auth.uid()), 'accountant'::public.app_role) OR public.has_role((SELECT auth.uid()), 'admin'::public.app_role)))
-    OR (invoice_id IS NULL AND kind <> 'invoice' AND (EXISTS (SELECT 1 FROM public.documents d WHERE d.id = document_id AND d.owner_id = (SELECT auth.uid())) OR (SELECT public.has_role((SELECT auth.uid()), 'admin'::public.app_role))))
+    OR (invoice_id IS NULL AND kind <> 'invoice' AND (EXISTS (SELECT 1 FROM public.documents d WHERE d.id = document_id AND d.owner_id = (SELECT auth.uid())) OR (SELECT public.is_supervisor())))
   )
 );
 

@@ -23,8 +23,10 @@ describe('файлы договора кроме счетов', () => {
   it('администратор загружает в любой договор', () => {
     expect(managesContractFiles('other', 'me', 'admin')).toBe(true);
   });
-  it('руководитель и бухгалтер чужие файлы не загружают', () => {
-    expect(managesContractFiles('other', 'me', 'leader')).toBe(false);
+  it('руководитель загружает файлы в любой договор', () => {
+    expect(managesContractFiles('other', 'me', 'leader')).toBe(true);
+  });
+  it('бухгалтер и менеджер чужие файлы не загружают', () => {
     expect(managesContractFiles('other', 'me', 'accountant')).toBe(false);
     expect(managesContractFiles('other', 'me', 'manager')).toBe(false);
   });
