@@ -15,7 +15,7 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 describe('Document preview is loaded on demand', () => {
   it('keeps invoices and acts in accounting and uploads an act for the current contract', async () => {
     const document = { id: 'document-1', kind: 'Договор', number: '7-2026/УЦ', date: '2026-12-17', contract_type: 'Рамочный', status: 'Черновик', total: 0 } as Document;
-    mocks.data = { documents: [document], templates: [], clients: [], contacts: [], employees: [], clientContacts: [], deals: [], directories: [], roles: [], documentFiles: [], invoices: [], addenda: [], contractFiles: [
+    mocks.data = { documents: [document], templates: [], clients: [], contacts: [], employees: [], clientContacts: [], deals: [], directories: [], roles: [{ user_id: 'user-1', role: 'admin', facsimile: false }], userId: 'user-1', documentFiles: [], invoices: [], addenda: [], contractFiles: [
       { id: 'act-1', document_id: document.id, addendum_id: null, invoice_id: null, kind: 'act', name: 'Акт № 1.docx', size: 100, created_at: '2026-12-19' },
       { id: 'act-2', document_id: 'other-contract', addendum_id: null, invoice_id: null, kind: 'act', name: 'Чужой акт.docx', size: 100, created_at: '2026-12-19' },
     ] } as unknown as CrmData;
@@ -41,7 +41,7 @@ describe('Document preview is loaded on demand', () => {
   });
   it('opens procurement files on their own tab and uploads them to the current contract', async () => {
     const document = { id: 'tender-1', kind: 'Контракт', number: 'Зак-123/26', date: '2026-12-21', domain: 'training', status: 'Действует', total: 4800, purchase_number: '123456', purchase_url: 'https://example.org/purchase/1', purchase_subject: 'Обучение', service_start: '2026-12-21', service_end: '2027-03-31' } as Document;
-    mocks.data = { documents: [document], templates: [], clients: [], contacts: [], employees: [], clientContacts: [], deals: [], directories: [], roles: [], documentFiles: [], invoices: [], addenda: [], contractFiles: [] } as unknown as CrmData;
+    mocks.data = { documents: [document], templates: [], clients: [], contacts: [], employees: [], clientContacts: [], deals: [], directories: [], roles: [{ user_id: 'user-1', role: 'admin', facsimile: false }], userId: 'user-1', documentFiles: [], invoices: [], addenda: [], contractFiles: [] } as unknown as CrmData;
     mocks.preview.mockResolvedValue({ id: 'new-file' });
     const queryClient = new QueryClient();
     render(<QueryClientProvider client={queryClient}><ContractCard id={document.id} onClose={vi.fn()} open={vi.fn()} /></QueryClientProvider>);

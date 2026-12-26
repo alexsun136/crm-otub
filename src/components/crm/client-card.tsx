@@ -6,7 +6,7 @@ import { ArrowLeft, Briefcase, Building2, Download, FileText, Link2, ListTodo, L
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { contactActionSchema, contactLinkStatuses, friendlyError, money, shortDate, type ContactAction } from '@/lib/crm-rules';
+import { canAccess, contactActionSchema, contactLinkStatuses, friendlyError, money, shortDate, type ContactAction } from '@/lib/crm-rules';
 import { changeClientFile, changeContact, uploadClientFile } from '@/lib/crm.functions';
 import type { Client, ClientContact, Contact, CrmData, Document } from '@/lib/crm-types';
 import { useCrm } from './store';
@@ -31,7 +31,9 @@ export function ClientCard({ data, id, open, preview }: { data: CrmData; id: str
   const contactAction = useMutation({ mutationFn: (input: ContactAction) => callContact({ data: input }), onSuccess: (_result, input) => { refresh(); toast.success(input.action === 'unlink' ? 'Контакт убран из карточки' : 'Контакт создан из контрагента'); }, onError: failure => toast.error(friendlyError(failure)) });
   const client = data.clients.find(item => item.id === id);
   if (!client) return <div className="empty-state"><strong>Контрагент недоступен</strong><p>Карточка не найдена или у вас нет доступа.</p></div>;
-  const locked = client.demo || !user;
+  // Бухгалтер читает все карточки, но чужие не меняет. Демо-карточки ведут себя как раньше.
+  const foreign = !client.demo && !!user && !canAccess(client.owner_id, user.id, data.roles.find(entry => entry.user_id === user?.id)?.role ?? '');
+  const locked = client.demo || !user || foreign;
   const organisation = client.type === 'Организация'; const entrepreneur = client.type === 'Индивидуальный предприниматель';
   const links = data.clientContacts.filter(link => link.client_id === id);
   const contacts = links.flatMap(link => { const contact = data.contacts.find(item => item.id === link.contact_id); return contact ? [{ link, contact }] : []; }).sort((a, b) => Number(b.link.is_primary) - Number(a.link.is_primary));
@@ -58,7 +60,7 @@ export function ClientCard({ data, id, open, preview }: { data: CrmData; id: str
       <Link to="/clients" className="detail-back"><ArrowLeft size={14}/>Контрагенты</Link>
       <div className="client-header-row">
         <div className="detail-title"><span className="entity-icon"><Icon size={22}/></span><div><h1>{client.short_name || client.name}</h1><p>{client.type}{client.demo ? ' · Демонстрационная карточка' : ''}</p></div></div>
-        <div className="heading-actions"><Button variant="outline" onClick={() => open({ kind: 'client', id })}><Pencil/>Редактировать</Button><Button variant="outline" onClick={() => open({ kind: 'task', clientId: id })}><ListTodo/>Задача</Button><Button variant="outline" onClick={() => open({ kind: 'deal', clientId: id })}><Plus/>Сделка</Button><Button onClick={() => open({ kind: 'document', clientId: id })}><FileText/>Создать КП</Button></div>
+        <div className="heading-actions"><Button variant="outline" disabled={foreign} title={foreign ? 'Карточку меняет ответственный менеджер или руководитель' : undefined} onClick={() => open({ kind: 'client', id })}><Pencil/>Редактировать</Button><Button variant="outline" disabled={foreign} title={foreign ? 'Задачу ставит ответственный менеджер или руководитель' : undefined} onClick={() => open({ kind: 'task', clientId: id })}><ListTodo/>Задача</Button><Button variant="outline" disabled={foreign} title={foreign ? 'Сделку создаёт ответственный менеджер или руководитель' : undefined} onClick={() => open({ kind: 'deal', clientId: id })}><Plus/>Сделка</Button><Button disabled={foreign} title={foreign ? 'КП создаёт ответственный менеджер или руководитель' : undefined} onClick={() => open({ kind: 'document', clientId: id })}><FileText/>Создать КП</Button></div>
       </div>
       <dl className="client-header-facts"><div><dt>ID клиента</dt><dd>№ {client.number}</dd></div><div><dt>Ответственный менеджер</dt><dd>{employee || '—'}</dd></div><div><dt>Источник обращений</dt><dd>{client.source || '—'}</dd></div></dl>
     </div>
@@ -74,10 +76,10 @@ export function ClientCard({ data, id, open, preview }: { data: CrmData; id: str
         <td>{link.is_primary ? <span className="status-badge"><Star size={10}/>Основной</span> : '—'}</td><td><span className={`status-badge ${link.status === 'Уволен' ? 'neutral' : ''}`}>{link.status}</span></td>
         <td><Button size="icon" variant="ghost" title="Убрать из карточки" aria-label={`Убрать из карточки: ${contact.name}`} disabled={locked || contactAction.isPending} onClick={() => { if (window.confirm(`Убрать контакт «${contact.name}» из этой карточки? У других контрагентов он останется.`)) contactAction.mutate({ action: 'unlink', client_id: id, contact_id: contact.id }); }}><Unlink size={15}/></Button></td></tr>)}</tbody></table></div> : <Nothing text="Контактов пока нет. Создайте нового или добавьте уже существующего."/>}
     </section>}
-    {current === 'proposals' && <section><Button variant="outline" size="sm" className="mb-5" onClick={() => open({ kind: 'document', clientId: id, documentKind: 'Предложение' })}><Plus/>Создать КП</Button>
+    {current === 'proposals' && <section><Button variant="outline" size="sm" className="mb-5" disabled={foreign} title={foreign ? 'КП создаёт ответственный менеджер или руководитель' : undefined} onClick={() => open({ kind: 'document', clientId: id, documentKind: 'Предложение' })}><Plus/>Создать КП</Button>
       {proposals.length ? <div className="table-wrap"><table className="crm-table"><thead><tr><th>Номер</th><th>Дата</th><th>Сумма</th><th>Ответственный</th><th>Статус</th></tr></thead><tbody>{proposals.map(document => <tr key={document.id}><td><button type="button" className="link-button" onClick={() => preview(document)}>{document.number}</button></td><td>{fullDate(document.date)}</td><td>{money(document.total)}</td><td>{data.employees.find(item => item.id === document.employee_id)?.name ?? '—'}</td><td><Status value={document.status}/></td></tr>)}</tbody></table></div> : <Nothing text="Коммерческих предложений пока нет."/>}
     </section>}
-    {current === 'history' && <section><Button variant="outline" size="sm" className="mb-6" disabled={client.demo} onClick={() => open({ kind: 'interaction', clientId: id })}><MessageSquare/>Добавить запись</Button>
+    {current === 'history' && <section><Button variant="outline" size="sm" className="mb-6" disabled={client.demo || foreign} onClick={() => open({ kind: 'interaction', clientId: id })}><MessageSquare/>Добавить запись</Button>
       {history.length ? history.map(item => <div key={item.id} className="timeline-item"><strong>{item.kind}</strong><small>{shortDate(item.created_at)}</small><p>{item.text}</p></div>) : <Nothing text="Заметок и взаимодействий пока нет."/>}
     </section>}
     {current === 'files' && <ClientFiles client={client} files={files} locked={locked}/>}

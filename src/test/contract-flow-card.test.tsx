@@ -16,7 +16,7 @@ const contract = { id: 'contract-1', kind: 'Договор', number: '7-2026/У�
 function show(flow = '') {
   mocks.data = {
     documents: [{ ...contract, document_flow: flow }], templates: [], clients: [], contacts: [], employees: [], clientContacts: [],
-    deals: [], directories: [], roles: [], documentFiles: [], invoices: [], addenda: [], contractFiles: [],
+    deals: [], directories: [], roles: [{ user_id: 'user-1', role: 'admin', facsimile: false }], userId: 'user-1', documentFiles: [], invoices: [], addenda: [], contractFiles: [],
   } as unknown as CrmData;
   render(<QueryClientProvider client={new QueryClient()}><ContractCard id={contract.id} onClose={vi.fn()} open={vi.fn()} /></QueryClientProvider>);
   fireEvent.click(screen.getByRole('tab', { name: /Бухгалтерия/ }));

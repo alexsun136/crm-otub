@@ -3,7 +3,7 @@ import { CircleAlert, CircleCheck, Download, FilePlus2, FileText, LoaderCircle, 
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { directoryValues, fullDate, money } from '@/lib/crm-rules';
+import { canAccess, directoryValues, fullDate, money } from '@/lib/crm-rules';
 import { missingMessage, missingProposalData, validityText } from '@/lib/proposal';
 import { DocumentPreviewDialog } from './document-sheet';
 import { parseLines, type FormState } from './forms';
@@ -17,6 +17,8 @@ export function ProposalCard({ id, onClose, open }: { id: string; onClose: () =>
   const { data } = useCrm(); const files = useProposalFiles(); const change = useStateChange(); const [preview, setPreview] = useState(false);
   const proposal = data?.documents.find(document => document.id === id);
   if (!data || !proposal) return null;
+  // Бухгалтер читает все КП, но меняет и формирует файл только владелец, руководитель или администратор.
+  const editable = canAccess(proposal.owner_id, data.userId ?? '', data.roles.find(item => item.user_id === data.userId)?.role ?? '');
   const client = data.clients.find(item => item.id === proposal.client_id); const employee = data.employees.find(item => item.id === proposal.employee_id); const person = data.contacts.find(item => item.id === proposal.contact_id);
   const link = data.clientContacts.find(item => item.client_id === proposal.client_id && item.contact_id === proposal.contact_id); const deal = data.deals.find(item => item.id === proposal.deal_id); const contracts = data.documents.filter(item => item.proposal_id === proposal.id);
   const template = data.templates.find(item => item.id === proposal.template_id); const versions = documentVersions(data, proposal.id); const latest = versions[0]; const lines = parseLines(proposal.items); const statuses = directoryValues(data.directories, 'document_status');
@@ -26,14 +28,14 @@ export function ProposalCard({ id, onClose, open }: { id: string; onClose: () =>
   return <Dialog open onOpenChange={state => { if (!state) onClose(); }}><DialogContent className="form-dialog contract-dialog document-card-dialog">
     <header className="contract-head">
       <div className="contract-title"><DialogTitle className="flex gap-2 items-center"><FileText />КП № {proposal.number} от {fullDate(proposal.date)}</DialogTitle><DialogDescription>{client?.short_name || client?.name || 'Контрагент не указан'} · <strong>{money(proposal.total)}</strong></DialogDescription></div>
-      <select className="field-input" aria-label="Статус предложения" value={proposal.status} disabled={change.isPending} onChange={event => { const state = statuses.find(status => status === event.target.value); if (state) change.mutate({ entity: 'document', id: proposal.id, state }); }}>{!statuses.includes(proposal.status) && <option>{proposal.status}</option>}{statuses.map(status => <option key={status}>{status}</option>)}</select>
+      <select className="field-input" aria-label="Статус предложения" value={proposal.status} disabled={change.isPending || !editable} title={!editable ? 'Статус меняет ответственный менеджер или руководитель' : undefined} onChange={event => { const state = statuses.find(status => status === event.target.value); if (state) change.mutate({ entity: 'document', id: proposal.id, state }); }}>{!statuses.includes(proposal.status) && <option>{proposal.status}</option>}{statuses.map(status => <option key={status}>{status}</option>)}</select>
       <div className="contract-head-actions">
         <Button variant="outline" size="sm" onClick={() => setPreview(true)}><FileText />Просмотреть документ</Button>
-        <Button variant="outline" size="sm" onClick={() => { onClose(); open({ kind: 'document', id: proposal.id }); }}><Pencil />Изменить</Button>
-        <Button variant="outline" size="sm" onClick={() => { onClose(); open({ kind: 'document', documentKind: 'Договор', domain: proposal.domain === 'safety' ? 'safety' : 'training', proposalId: proposal.id }); }}><FilePlus2 />Создать договор</Button>
+        <Button variant="outline" size="sm" disabled={!editable} title={!editable ? 'Изменяет ответственный менеджер или руководитель' : undefined} onClick={() => { onClose(); open({ kind: 'document', id: proposal.id }); }}><Pencil />Изменить</Button>
+        <Button variant="outline" size="sm" disabled={!editable} title={!editable ? 'Договор создаёт ответственный менеджер или руководитель' : undefined} onClick={() => { onClose(); open({ kind: 'document', documentKind: 'Договор', domain: proposal.domain === 'safety' ? 'safety' : 'training', proposalId: proposal.id }); }}><FilePlus2 />Создать договор</Button>
         <Button variant="outline" size="sm" className="not-ready" title="Отправка из CRM пока не подключена" onClick={() => toast.info('Отправка из CRM пока не подключена. Скачайте файл и отправьте его клиенту вручную.')}><Send />Отправить<small>скоро</small></Button>
         <Button variant="outline" size="sm" disabled={!latest || files.pending} title={latest ? `Версия ${latest.version} от ${stamp(latest.created_at)}` : 'Файл ещё не сформирован'} onClick={() => { if (latest) files.download.mutate(latest.id); }}><Download />Скачать последнюю версию</Button>
-        <Button size="sm" disabled={!template || missing.length > 0 || files.pending} title={!template ? 'Выберите шаблон в карточке КП' : missing.length > 0 ? 'Сначала заполните недостающие данные' : undefined} onClick={() => files.generate.mutate({ id: proposal.id })}>{files.generate.isPending ? <LoaderCircle className="animate-spin" /> : <FileText />}{versions.length ? 'Сформировать новую версию' : 'Сформировать КП'}</Button>
+        <Button size="sm" disabled={!editable || !template || missing.length > 0 || files.pending} title={!editable ? 'Формирует ответственный менеджер или руководитель' : !template ? 'Выберите шаблон в карточке КП' : missing.length > 0 ? 'Сначала заполните недостающие данные' : undefined} onClick={() => files.generate.mutate({ id: proposal.id })}>{files.generate.isPending ? <LoaderCircle className="animate-spin" /> : <FileText />}{versions.length ? 'Сформировать новую версию' : 'Сформировать КП'}</Button>
       </div>
     </header>
     <div className="document-card-body">

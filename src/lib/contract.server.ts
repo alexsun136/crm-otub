@@ -2,9 +2,9 @@
 // Rows are read and written through the caller's session (row rules decide); only the stored files go through the service role.
 import type { z } from 'zod';
 import type { Database } from '@/integrations/supabase/types';
-import { documentBucket, fail, storeGeneratedFile, type Db } from './crm.server';
+import { callerRole, documentBucket, fail, storeGeneratedFile, type Db } from './crm.server';
 import { addendumValues, defaultFileNames, missingContractData, type ContractFileKind, type ContractSource, type addendumSchema, type contractFlowSchema, type invoiceSchema } from './contract';
-import { lineSchema } from './crm-rules';
+import { canAccess, lineSchema, managesContractFiles, managesInvoices } from './crm-rules';
 import type { OrganizationSource } from './organization';
 import { missingMessage } from './proposal';
 
@@ -46,6 +46,8 @@ export async function generateAddendum(db: Db, userId: string, id: string, facsi
   const addendum = await db.from('contract_addenda').select('*').eq('id', id).single();
   if (addendum.error) throw new Error('Дополнительное соглашение не найдено или у вас нет к нему доступа');
   const doc = await contractRow(db, addendum.data.document_id);
+  // Чтение допсоглашения доступно и бухгалтеру, но файл формирует только владелец договора, руководитель или администратор.
+  if (!canAccess(doc.owner_id, userId, await callerRole(db, userId))) throw new Error('Формировать соглашение может ответственный менеджер, руководитель или администратор');
   if (!addendum.data.template_id) throw new Error('Выберите шаблон дополнительного соглашения');
   const template = await db.from('document_templates').select('*').eq('id', addendum.data.template_id).single();
   if (template.error || !template.data.file_path) throw new Error('Шаблон недоступен. Выберите другой шаблон.');
@@ -98,6 +100,11 @@ export async function storeContractFile(db: Db, userId: string, input: ContractU
   const doc = await contractRow(db, input.documentId); if (input.kind === 'purchase' && doc.kind !== 'Контракт') throw new Error('Файлы закупки прикрепляются только к контракту'); let addendumId = input.addendumId; let kind = input.kind;
   // A file of an invoice follows that invoice, whatever the browser sent.
   if (input.invoiceId) { const invoice = await db.from('contract_invoices').select('addendum_id').eq('id', input.invoiceId).eq('document_id', doc.id).single(); if (invoice.error) throw new Error('Счёт не найден'); addendumId = invoice.data.addendum_id; kind = 'invoice'; }
+  // Те же права, что в RLS: файл счёта добавляет бухгалтер или администратор, прочий файл — владелец договора или администратор.
+  // Запись идёт сервисной ролью (0024), поэтому проверка здесь обязательна.
+  const role = await callerRole(db, userId);
+  if (input.invoiceId || kind === 'invoice') { if (!managesInvoices(role)) throw new Error('Файлы счёта добавляет бухгалтер или администратор'); }
+  else if (!managesContractFiles(doc.owner_id, userId, role)) throw new Error('Файлы договора загружает ответственный менеджер или администратор');
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
   const path = `contracts/${doc.id}/${crypto.randomUUID()}`;
   const uploaded = await supabaseAdmin.storage.from(documentBucket).upload(path, input.file, { contentType: input.file.type || 'application/octet-stream' });

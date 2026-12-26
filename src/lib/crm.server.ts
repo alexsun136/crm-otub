@@ -2,7 +2,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/integrations/supabase/types';
 import type { z } from 'zod';
 import type { CrmData, DirectoryEntry, DirectoryKind, DuplicateMatch, Overview, Service, ServiceDirection } from './crm-types';
-import { accessClosed, directoryBehaviorValues, directoryValueByBehavior, duplicateClients, friendlyError, loadFailed, todayDate, type DuplicateProbe, type clientSchema, type contactActionSchema } from './crm-rules';
+import { accessClosed, canAccess, directoryBehaviorValues, directoryValueByBehavior, duplicateClients, friendlyError, loadFailed, todayDate, type DuplicateProbe, type clientSchema, type contactActionSchema } from './crm-rules';
 import { shortPersonName } from './declension';
 import { lineSchema } from './crm-rules';
 import { fillDocx, fillFileName, inspectTemplate, type TemplateImage } from './docx-template';
@@ -54,6 +54,12 @@ const demoServiceSeed: ReadonlyArray<readonly [number, 'training' | 'other', str
 const demoServices: Service[] = demoServiceSeed.map(([direction, kind, name, price, hours, issued], index) => ({ id: `00000000-0000-4000-a000-${String(index + 1).padStart(12, '0')}`, number: index + 1, direction_id: demoDirectionId(direction), kind, name, description: '', price, currency: 'Рубль', unit: kind === 'training' ? 'Человек' : 'Услуга', hours, issued_documents: issued, characteristics: [], status: 'active', created_at: demoStamp, updated_at: demoStamp }));
 
 export async function requireAdmin(db: SupabaseClient<Database>, userId: string) { const r = await db.rpc('has_role', { _user_id: userId, _role: 'admin' }); if (r.error || r.data !== true) throw new Error('Это действие доступно только администратору'); }
+/** Роль вызывающего сотрудника: свою строку user_roles он читает сам (политика roles_read). При ошибке чтения — отказ, а не роль по умолчанию. */
+export async function callerRole(db: Db, userId: string): Promise<string> {
+  const r = await db.from('user_roles').select('role').eq('user_id', userId).maybeSingle();
+  if (r.error) fail(r.error, 'role read');
+  return r.data?.role ?? 'manager';
+}
 export async function requireDirectoryValue(db: SupabaseClient<Database>, kind: DirectoryKind, value: string, allowBlank = false) {
   if (allowBlank && !value) return;
   const result = await db.from('directories').select('id').eq('kind', kind).eq('value', value).maybeSingle();
@@ -326,6 +332,9 @@ export async function storeGeneratedFile(input: Filled & { template: TemplateRow
 export async function generateProposal(db: Db, userId: string, documentId: string, facsimile = false) {
   const context = await documentContext(db, documentId);
   if (context.doc.demo) throw new Error('Демонстрационные записи доступны только для просмотра');
+  // Бухгалтер читает все документы, но файл формирует только владелец, руководитель или администратор:
+  // строка выше прочитана сеансом пользователя, а запись в document_files идёт сервисной ролью.
+  if (!canAccess(context.doc.owner_id, userId, await callerRole(db, userId))) throw new Error('Формировать файл документа может ответственный менеджер, руководитель или администратор');
   if (context.template.status !== 'active') throw new Error('Шаблон не активен. Выберите активный шаблон в карточке документа.');
   if (context.missing.length) throw new Error(missingMessage(context.missing, context.what));
   const images = facsimile ? await (await import('./organization.server')).facsimileImages(db, userId, context.template.variables) : [];
