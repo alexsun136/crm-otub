@@ -270,7 +270,7 @@ export async function templateAction(db: Db, userId: string, action: 'url' | 'de
   return { url: null, name: '' };
 }
 type TemplateRow = Database['public']['Tables']['document_templates']['Row'];
-type Filled = { values: Record<string, string>; rows: Record<string, string>[] };
+type Filled = { values: Record<string, string>; rows: Record<string, string>[]; dpzRows?: Record<string, string>[] };
 /** Reads a document with its template and the values that go into the file, through the caller's session. */
 async function documentContext(db: Db, documentId: string) {
   const doc = await db.from('documents').select('*').eq('id', documentId).single();
@@ -316,7 +316,7 @@ export async function storeGeneratedFile(input: Filled & { template: TemplateRow
   const file = await supabaseAdmin.storage.from(documentBucket).download(template.file_path);
   if (file.error) { console.error('[crm] template download failed', file.error.message); throw new Error('Не удалось прочитать файл шаблона. Повторите попытку.'); }
   let filled: Uint8Array;
-  try { filled = fillDocx(new Uint8Array(await file.data.arrayBuffer()), values, rows, input.images ?? []); } catch (error) { console.error('[crm] template fill failed', error); throw new Error('Не удалось заполнить шаблон. Проверьте файл шаблона.'); }
+  try { filled = fillDocx(new Uint8Array(await file.data.arrayBuffer()), values, rows, input.images ?? [], input.dpzRows ? { dpz: input.dpzRows } : {}); } catch (error) { console.error('[crm] template fill failed', error); throw new Error('Не удалось заполнить шаблон. Проверьте файл шаблона.'); }
   const versions = supabaseAdmin.from('document_files').select('version').eq('document_id', documentId);
   const last = await (addendumId ? versions.eq('addendum_id', addendumId) : versions.is('addendum_id', null)).order('version', { ascending: false }).limit(1).maybeSingle();
   if (last.error) fail(last.error, 'file version');
@@ -324,7 +324,7 @@ export async function storeGeneratedFile(input: Filled & { template: TemplateRow
   const base = fillFileName(template.file_name_pattern || input.pattern, values, input.fallback);
   const uploaded = await supabaseAdmin.storage.from(documentBucket).upload(path, filled, { contentType: docxMime });
   if (uploaded.error) { console.error('[crm] file upload failed', uploaded.error.message); throw new Error('Не удалось сохранить документ. Повторите попытку.'); }
-  const saved = await supabaseAdmin.from('document_files').insert({ document_id: documentId, addendum_id: addendumId, version, template_id: template.id, template_name: template.name, template_version: template.version, file_path: path, file_name: `${base}${version > 1 ? ` (версия ${version})` : ''}.docx`, data: { values, rows }, facsimile: (input.images ?? []).length > 0, created_by: input.userId }).select('id,version').single();
+  const saved = await supabaseAdmin.from('document_files').insert({ document_id: documentId, addendum_id: addendumId, version, template_id: template.id, template_name: template.name, template_version: template.version, file_path: path, file_name: `${base}${version > 1 ? ` (версия ${version})` : ''}.docx`, data: { values, rows, ...(input.dpzRows ? { dpzRows: input.dpzRows } : {}) }, facsimile: (input.images ?? []).length > 0, created_by: input.userId }).select('id,version').single();
   if (saved.error) { await supabaseAdmin.storage.from(documentBucket).remove([path]); fail(saved.error, 'file save'); }
   return saved.data;
 }

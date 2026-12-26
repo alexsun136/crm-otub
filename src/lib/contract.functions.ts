@@ -2,9 +2,12 @@ import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
 import { addendumSchema, contractFlowSchema, invoiceSchema } from './contract';
-import { contractFileLink, deleteAddendum, deleteContractFile, deleteInvoice, generateAddendum, saveAddendum, saveContractFlow, saveInvoice, storeContractFile } from './contract.server';
+import { contractFileLink, contractPositions, deleteAddendum, deleteContractFile, deleteInvoice, generateAddendum, saveAddendum, saveContractFlow, saveInvoice, signAddendum, storeContractFile } from './contract.server';
 
 export const saveContractAddendum = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => addendumSchema.parse(input)).handler(({ data, context }) => saveAddendum(context.supabase, context.userId, data));
+const signInput = z.object({ id: z.uuid(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Укажите дату подписания') });
+export const signContractAddendum = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => signInput.parse(input)).handler(({ data, context }) => signAddendum(context.supabase, context.userId, data.id, data.date));
+export const getContractPositions = createServerFn({ method: 'GET' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => z.object({ document_id: z.uuid() }).parse(input)).handler(({ data, context }) => contractPositions(context.supabase, data.document_id));
 export const saveContractInvoice = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => invoiceSchema.parse(input)).handler(({ data, context }) => saveInvoice(context.supabase, context.userId, data));
 export const setContractFlow = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((input: unknown) => contractFlowSchema.parse(input)).handler(({ data, context }) => saveContractFlow(context.supabase, data));
 const action = z.object({ action: z.enum(['addendum_delete', 'addendum_generate', 'invoice_delete', 'file_url', 'file_delete']), id: z.uuid(), facsimile: z.boolean().optional() });

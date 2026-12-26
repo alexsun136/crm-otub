@@ -1,9 +1,9 @@
 // Contracts: the data a contract file is filled with, supplementary agreements, invoices and uploaded files.
 // Rows are read and written through the caller's session (row rules decide); only the stored files go through the service role.
 import type { z } from 'zod';
-import type { Database } from '@/integrations/supabase/types';
+import type { Database, Json } from '@/integrations/supabase/types';
 import { callerRole, documentBucket, fail, storeGeneratedFile, type Db } from './crm.server';
-import { addendumValues, defaultFileNames, missingContractData, type ContractFileKind, type ContractSource, type addendumSchema, type contractFlowSchema, type invoiceSchema } from './contract';
+import { addendumValues, defaultFileNames, missingContractData, type AddendumItem, type ContractFileKind, type ContractSource, type addendumSchema, type contractFlowSchema, type invoiceSchema } from './contract';
 import { canAccess, lineSchema, managesContractFiles, managesInvoices } from './crm-rules';
 import type { OrganizationSource } from './organization';
 import { missingMessage } from './proposal';
@@ -33,13 +33,56 @@ async function removeStored(paths: string[]) {
 }
 const employeeName = async (db: Db, userId: string) => (await db.from('employees').select('name').eq('user_id', userId).maybeSingle()).data?.name ?? '';
 
+/** Позиции соглашения: новая получает свежий item_id, изменение ссылается на известную позицию
+ *  и несёт только новую цену и/или добавленное количество. Известные id — позиции договора и всех его соглашений. */
+async function normalizeAddendumItems(db: Db, doc: DocumentRow, items: AddendumItem[], excludeId?: string) {
+  const known = new Set<string>();
+  const base = lineSchema.array().safeParse(doc.items);
+  if (base.success) for (const line of base.data) if (line.item_id) known.add(line.item_id);
+  // Свои позиции соглашения исключаем: его новая позиция при повторном сохранении остаётся новой и сохраняет item_id.
+  const others = await db.from('contract_addenda').select('id,items').eq('document_id', doc.id);
+  for (const row of others.data ?? []) { if (excludeId && row.id === excludeId) continue; for (const it of Array.isArray(row.items) ? row.items : []) if (it && typeof (it as { item_id?: unknown }).item_id === 'string') known.add((it as { item_id: string }).item_id); }
+  return items.map((item): Record<string, Json> => {
+    if (item.item_id && known.has(item.item_id)) {
+      if (item.price === null && item.quantity <= 0) throw new Error('Изменение позиции должно содержать новую цену или добавленное количество');
+      const change: Record<string, Json> = { item_id: item.item_id };
+      if (item.price !== null) change['price'] = item.price;
+      if (item.quantity > 0) change['quantity'] = item.quantity;
+      return change;
+    }
+    if (!item.name.trim()) throw new Error('У новой позиции соглашения укажите наименование услуги');
+    const fresh: Record<string, Json> = { item_id: item.item_id ?? crypto.randomUUID(), name: item.name, doc: item.doc, hours: item.hours, quantity: item.quantity, price: item.price ?? 0, unit: item.unit, currency: item.currency };
+    if (item.service_id) fresh['service_id'] = item.service_id;
+    if (item.direction_id) { fresh['direction_id'] = item.direction_id; if (item.direction_name !== undefined) fresh['direction_name'] = item.direction_name; if (item.direction_order !== undefined) fresh['direction_order'] = item.direction_order; }
+    if (item.service_order !== undefined) fresh['service_order'] = item.service_order;
+    return fresh;
+  });
+}
 export async function saveAddendum(db: Db, userId: string, data: z.output<typeof addendumSchema>) {
   const doc = await contractRow(db, data.document_id);
   if (data.template_id) { const template = await db.from('document_templates').select('category,domains').eq('id', data.template_id).maybeSingle(); if (template.error || !template.data || template.data.category !== 'Допсоглашение' || !template.data.domains.includes(doc.domain)) throw new Error('Шаблон не подходит для дополнительного соглашения'); }
-  const fields = { date: data.date, changes: data.changes, total: data.total, template_id: data.template_id };
+  if (data.id) { const current = await db.from('contract_addenda').select('signed_at').eq('id', data.id).eq('document_id', doc.id).single(); if (current.error) throw new Error('Соглашение не найдено или у вас нет к нему доступа'); if (current.data.signed_at) throw new Error('Подписанное соглашение нельзя изменить: создайте новое'); }
+  const fields = { date: data.date, changes: data.changes, total: data.total, template_id: data.template_id, items: await normalizeAddendumItems(db, doc, data.items, data.id) };
   const result = data.id ? await db.from('contract_addenda').update(fields).eq('id', data.id).eq('document_id', doc.id).select('id').single() : await db.from('contract_addenda').insert({ ...fields, document_id: doc.id, created_by: userId }).select('id').single();
   if (result.error) fail(result.error, 'addendum save');
   return result.data;
+}
+/** Подписание — отдельное действие: дата ставится один раз, после чего соглашение неизменно. */
+export async function signAddendum(db: Db, userId: string, id: string, date: string) {
+  const addendum = await db.from('contract_addenda').select('document_id,signed_at').eq('id', id).single();
+  if (addendum.error) throw new Error('Соглашение не найдено или у вас нет к нему доступа');
+  if (addendum.data.signed_at) throw new Error('Соглашение уже подписано');
+  const doc = await contractRow(db, addendum.data.document_id);
+  if (!canAccess(doc.owner_id, userId, await callerRole(db, userId))) throw new Error('Подписывать соглашение может ответственный менеджер, руководитель или администратор');
+  const result = await db.from('contract_addenda').update({ signed_at: date, updated_at: new Date().toISOString() }).eq('id', id).select('id,signed_at').single();
+  if (result.error) fail(result.error, 'addendum sign');
+  return result.data;
+}
+/** Позиции договора с учётом подписанных соглашений; права наследуются через RLS (SECURITY INVOKER). */
+export async function contractPositions(db: Db, documentId: string) {
+  const result = await db.rpc('contract_positions', { p_document_id: documentId });
+  if (result.error) fail(result.error, 'contract positions');
+  return result.data ?? [];
 }
 /** Builds the next version of an agreement's Word file from its own template and the data of its contract. */
 export async function generateAddendum(db: Db, userId: string, id: string, facsimile = false) {
@@ -54,12 +97,15 @@ export async function generateAddendum(db: Db, userId: string, id: string, facsi
   if (template.data.status !== 'active') throw new Error('Шаблон не активен. Выберите активный шаблон.');
   const { readOrganizationSource, facsimileImages } = await import('./organization.server');
   const source = await readContractSource(db, doc, await readOrganizationSource());
-  const filled = addendumValues(source, { number: addendum.data.number, date: addendum.data.date, changes: addendum.data.changes, total: addendum.data.total === null ? null : Number(addendum.data.total) });
+  const filled = addendumValues(source, { number: addendum.data.number, date: addendum.data.date, changes: addendum.data.changes, total: addendum.data.total === null ? null : Number(addendum.data.total), items: (Array.isArray(addendum.data.items) ? addendum.data.items : []) as AddendumItem[] });
   const missing = missingContractData(source, template.data.required_vars, filled); if (missing.length) throw new Error(missingMessage(missing, 'дополнительное соглашение'));
   const images = facsimile ? await facsimileImages(db, userId, template.data.variables) : [];
   return storeGeneratedFile({ template: template.data, ...filled, images, documentId: doc.id, addendumId: id, userId, fallback: `Доп. соглашение ${addendum.data.number} к договору ${doc.number}`, pattern: defaultFileNames['Допсоглашение'] });
 }
 export async function deleteAddendum(db: Db, id: string) {
+  const current = await db.from('contract_addenda').select('signed_at').eq('id', id).single();
+  if (current.error) throw new Error('Соглашение не найдено или у вас нет к нему доступа');
+  if (current.data.signed_at) throw new Error('Подписанное соглашение нельзя удалить: создайте новое');
   const [uploads, generated] = await Promise.all([db.from('contract_files').select('path,document_id').eq('addendum_id', id), db.from('document_files').select('file_path,document_id').eq('addendum_id', id)]);
   const removed = await db.from('contract_addenda').delete().eq('id', id).select('id').single();
   if (removed.error) fail(removed.error, 'addendum delete');

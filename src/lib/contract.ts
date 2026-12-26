@@ -11,6 +11,11 @@ export type TemplateCategory = (typeof templateCategories)[number];
 /** File name used when the template sets none. */
 export const defaultFileNames: Record<TemplateCategory, string> = { Предложение: '{{kp.number}} {{org.name}}', Договор: 'Договор {{contract.number}} {{customer.short_name}}', Допсоглашение: 'Доп. соглашение {{agreement.number}} к договору {{contract.number}}' };
 export const paymentOptions = ['100% предоплата', 'Постоплата', 'Предоплата 50%, остаток 50% после оказания услуг'] as const;
+/** Структурированный режим оплаты договора; обязателен перед переходом в «Подписан». Свободный текст payment_terms остаётся рядом. */
+export const paymentModes = ['prepay', 'postpay_request', 'postpay_month', 'postpay_quarter'] as const;
+export type PaymentMode = (typeof paymentModes)[number];
+export const paymentModeNames: Record<PaymentMode, string> = { prepay: 'Предоплата', postpay_request: 'Постоплата по заявке', postpay_month: 'Постоплата за месяц', postpay_quarter: 'Постоплата за квартал' };
+export const paymentModeLabel = (mode: string | null | undefined) => mode && mode in paymentModeNames ? paymentModeNames[mode as PaymentMode] : 'Не указан';
 export const contractFileKinds = { scan: 'Скан подписанного документа', edited: 'Отредактированный Word', invoice: 'Счёт', act: 'Акт оказанных услуг', purchase: 'Файл закупки', other: 'Другой файл' } as const;
 export type ContractFileKind = keyof typeof contractFileKinds;
 
@@ -33,7 +38,7 @@ export function templateFits(template: { status: string; category: string; domai
     && (need.category !== 'Договор' || !template.contract_types?.length || !need.contractType || template.contract_types.includes(need.contractType));
 }
 
-export type ContractLine = DirectionLine & { name: string; doc?: string | undefined; hours: number; quantity: number; price: number; unit?: string | undefined };
+export type ContractLine = DirectionLine & { item_id?: string | undefined; name: string; doc?: string | undefined; hours: number; quantity: number; price: number; unit?: string | undefined };
 export type ContractClient = { type: string; name: string; short_name: string; person_name: string; name_genitive: string; inn: string; kpp: string; ogrn: string; address: string; actual_address: string; postal_address: string; bank: string; account: string; correspondent_account: string; bik: string; phones: string[]; email: string; general_director: string; director_genitive: string; director_position: string; director_position_genitive: string; acts_on_basis: string; poa_number: string; poa_date: string | null; passport_series: string; passport_number: string; passport_issued_by: string; passport_issue_date: string | null; passport_department_code: string; birth_date: string | null };
 export type ContractSource = {
   number: string; date: string; vat: string; paymentTerms: string; comment: string; lines: ContractLine[];
@@ -86,16 +91,33 @@ export function contractValues(source: ContractSource): { values: Record<string,
     ]) : source.lines.map((line, index) => ({ 'poz.number': String(index + 1), 'poz.name': line.name, 'poz.doc': line.doc ?? '', 'poz.chas': line.hours ? String(line.hours) : '', 'poz.ed': line.unit ?? '', 'poz.cena': amount(line.price), 'poz.kolichestvo': String(line.quantity), 'poz.summa': amount(lineSum(line)) })),
   };
 }
-export type AddendumSource = { number: number; date: string; changes: string; total: number | null };
-/** An agreement takes everything from its contract and adds its own number, date, changes and (optional) new cost. */
-export function addendumValues(source: ContractSource, addendum: AddendumSource): { values: Record<string, string>; rows: Record<string, string>[] } {
+export type AddendumSource = { number: number; date: string; changes: string; total: number | null; items?: Partial<AddendumItem>[] | undefined };
+/** Строки таблицы позиций самого соглашения ({{dpz.*}}): новая позиция или изменение существующей. */
+export function addendumRows(source: ContractSource, items: readonly Partial<AddendumItem>[]): Record<string, string>[] {
+  const baseById = new Map(source.lines.filter(line => line.item_id).map(line => [line.item_id!, line]));
+  return items.map((item, index) => {
+    const base = item.item_id ? baseById.get(item.item_id) : undefined;
+    const price = item.price != null ? item.price : (base?.price ?? 0);
+    const quantity = item.quantity ?? 0;
+    const hours = item.hours || base?.hours || 0;
+    return {
+      'dpz.number': String(index + 1), 'dpz.vid': base ? 'Изменение' : 'Новая позиция',
+      'dpz.name': (item.name ?? '').trim() || base?.name || '', 'dpz.doc': item.doc || base?.doc || '',
+      'dpz.chas': hours ? String(hours) : '', 'dpz.ed': item.unit || base?.unit || '',
+      'dpz.cena': amount(price), 'dpz.kolichestvo': String(quantity),
+      'dpz.summa': amount(Math.round(quantity * price * 100) / 100),
+    };
+  });
+}
+/** An agreement takes everything from its contract and adds its own number, date, changes, positions and (optional) new cost. */
+export function addendumValues(source: ContractSource, addendum: AddendumSource): { values: Record<string, string>; rows: Record<string, string>[]; dpzRows: Record<string, string>[] } {
   const filled = contractValues(source);
-  return { values: { ...filled.values, 'agreement.number': String(addendum.number), 'agreement.date': ruDate(addendum.date), 'agreement.changes': addendum.changes, 'agreement.total': addendum.total === null ? '' : amount(addendum.total), 'agreement.total_words': addendum.total === null ? '' : rublesInWords(addendum.total) }, rows: filled.rows };
+  return { values: { ...filled.values, 'agreement.number': String(addendum.number), 'agreement.date': ruDate(addendum.date), 'agreement.changes': addendum.changes, 'agreement.total': addendum.total === null ? '' : amount(addendum.total), 'agreement.total_words': addendum.total === null ? '' : rublesInWords(addendum.total) }, rows: filled.rows, dpzRows: addendumRows(source, addendum.items ?? []) };
 }
 const missingNames: Record<string, string> = { 'contact.full_name': 'контактное лицо', 'customer.full_name': 'заказчик', 'manager.fio': 'ответственный менеджер', 'agreement.changes': 'описание изменений' };
 const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 /** What still has to be filled in before the file can be generated; an empty list means it can. `filled` replaces the contract values (an agreement passes its own). */
-export function missingContractData(source: ContractSource, required: string[], filled: { values: Record<string, string>; rows: Record<string, string>[] } = contractValues(source)): string[] {
+export function missingContractData(source: ContractSource, required: string[], filled: { values: Record<string, string>; rows: Record<string, string>[]; dpzRows?: Record<string, string>[] } = contractValues(source)): string[] {
   const missing: string[] = []; const add = (text: string) => { if (!missing.includes(text)) missing.push(text); };
   if (!source.client) add('заказчик');
   const framework = source.contractType === frameworkType;
@@ -108,6 +130,7 @@ export function missingContractData(source: ContractSource, required: string[], 
   });
   for (const key of required) {
     if (isImageVariable(key)) continue;
+    if (key.startsWith('dpz.')) { if (!['dpz.number', 'dpz.name', 'dpz.cena', 'dpz.kolichestvo', 'dpz.summa', 'dpz.vid'].includes(key)) (filled.dpzRows ?? []).forEach((row, index) => { if (!(row[key] ?? '').trim()) add(`${lower(variableLabel(key))} в позиции соглашения № ${index + 1}`); }); continue; }
     if (isRowVariable(key)) { if (key !== 'poz.name' && key !== 'poz.kolichestvo' && key !== 'poz.cena' && !(framework && key === 'poz.summa')) filled.rows.filter(row => row['__direction'] !== 'true').forEach((row, index) => { if (!(row[key] ?? '').trim()) add(`${lower(variableLabel(key))} в позиции № ${index + 1}`); }); }
     else if (framework && (key === 'contract.total' || key === 'contract.total_words')) continue;
     else if (!(filled.values[key] ?? '').trim()) add(missingNames[key] ?? lower(variableLabel(key)));
@@ -116,7 +139,12 @@ export function missingContractData(source: ContractSource, required: string[], 
 }
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Укажите дату');
-export const addendumSchema = z.object({ id: z.uuid().optional(), document_id: z.uuid(), date, changes: z.string().trim().max(5000, 'Описание изменений — не длиннее 5000 символов').default(''), total: z.union([z.null(), z.coerce.number().min(0, 'Стоимость не может быть отрицательной').max(1e12)]).default(null), template_id: z.uuid().nullable().default(null) });
+/** Позиция допсоглашения: новая (полные поля, item_id присваивает сервер) либо изменение
+ *  существующей (item_id ссылки + новая цена и/или добавленное количество). Цена null = не меняется. */
+export const addendumItemSchema = z.object({ item_id: z.uuid().optional(), name: z.string().trim().max(1000).default(''), doc: z.string().trim().max(600).default(''), hours: z.coerce.number().int().min(0).max(10000).default(0), quantity: z.coerce.number().int('Количество — целое число').min(0, 'Добавленное количество не может быть отрицательным').max(100000).default(0), price: z.union([z.null(), z.coerce.number().min(0, 'Цена не может быть отрицательной').max(1e8)]).default(null), unit: z.string().trim().max(40).default('Человек'), currency: z.string().trim().max(40).default('Рубль'), service_id: z.uuid().optional(), direction_id: z.uuid().optional(), direction_name: z.string().trim().max(120).optional(), direction_order: z.number().optional(), service_order: z.number().optional() });
+export type AddendumItem = z.output<typeof addendumItemSchema>;
+export type AddendumItemInput = z.input<typeof addendumItemSchema>;
+export const addendumSchema = z.object({ id: z.uuid().optional(), document_id: z.uuid(), date, changes: z.string().trim().max(5000, 'Описание изменений — не длиннее 5000 символов').default(''), total: z.union([z.null(), z.coerce.number().min(0, 'Стоимость не может быть отрицательной').max(1e12)]).default(null), template_id: z.uuid().nullable().default(null), items: z.array(addendumItemSchema).max(200, 'Не больше 200 позиций в соглашении').default([]) });
 export type AddendumInput = z.input<typeof addendumSchema>;
 export const invoiceSchema = z.object({ document_id: z.uuid(), addendum_id: z.uuid().nullable().default(null), number: z.string().trim().min(1, 'Укажите номер счёта').max(80), date, amount: z.coerce.number('Укажите сумму счёта').min(0, 'Сумма не может быть отрицательной').max(1e12), comment: z.string().trim().max(1000).default('') });
 export type InvoiceInput = z.input<typeof invoiceSchema>;

@@ -359,6 +359,8 @@ export type Database = {
           created_at: string
           created_by: string | null
           date: string
+          items: NonNullable<Json>
+          signed_at: string | null
           document_id: string
           id: string
           number: number
@@ -372,6 +374,8 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           date?: string
+          items?: NonNullable<Json>
+          signed_at?: string | null
           document_id: string
           id?: string
           number?: number
@@ -384,6 +388,8 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           date?: string
+          items?: NonNullable<Json>
+          signed_at?: string | null
           document_id?: string
           id?: string
           number?: number
@@ -810,6 +816,7 @@ export type Database = {
           number: string
           owner_id: string | null
           payment_terms: string
+          payment_mode: string | null
           proposal_id: string | null
           purchase_number: string
           purchase_subject: string
@@ -846,6 +853,7 @@ export type Database = {
           number: string
           owner_id?: string | null
           payment_terms?: string
+          payment_mode?: string | null
           proposal_id?: string | null
           purchase_number?: string
           purchase_subject?: string
@@ -881,6 +889,7 @@ export type Database = {
           number?: string
           owner_id?: string | null
           payment_terms?: string
+          payment_mode?: string | null
           proposal_id?: string | null
           purchase_number?: string
           purchase_subject?: string
@@ -1480,6 +1489,27 @@ export type Database = {
       crm_format_phone: { Args: { _p: string }; Returns: string }
       crm_is_active: { Args: Record<PropertyKey, never>; Returns: boolean }
       crm_overview: { Args: Record<PropertyKey, never>; Returns: Json }
+      contract_positions: {
+        Args: { p_document_id: string }
+        Returns: {
+          item_id: string
+          name: string
+          doc: string
+          hours: number
+          quantity: number
+          price: number
+          unit: string
+          currency: string
+          summa: number
+          direction_id: string | null
+          direction_name: string | null
+          direction_order: number | null
+          service_order: number | null
+          service_id: string | null
+          added_quantity: number
+          source_number: number
+        }[]
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]

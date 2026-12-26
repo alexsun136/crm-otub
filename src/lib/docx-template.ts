@@ -100,10 +100,21 @@ export const templateVariables: TemplateVariable[] = [
   { key: 'poz.cena', label: 'Стоимость за одного слушателя', group: 'Строка таблицы программ', row: true },
   { key: 'poz.kolichestvo', label: 'Количество слушателей', group: 'Строка таблицы программ', row: true },
   { key: 'poz.summa', label: 'Общая стоимость позиции', group: 'Строка таблицы программ', row: true },
+  { key: 'dpz.number', label: 'Номер строки по порядку', group: 'Строка таблицы допсоглашения', row: true },
+  { key: 'dpz.vid', label: 'Вид изменения: «Новая позиция» или «Изменение»', group: 'Строка таблицы допсоглашения', row: true },
+  { key: 'dpz.name', label: 'Наименование услуги', group: 'Строка таблицы допсоглашения', row: true },
+  { key: 'dpz.doc', label: 'Выдаваемый документ', group: 'Строка таблицы допсоглашения', row: true },
+  { key: 'dpz.chas', label: 'Количество часов', group: 'Строка таблицы допсоглашения', row: true },
+  { key: 'dpz.ed', label: 'Единица измерения', group: 'Строка таблицы допсоглашения', row: true },
+  { key: 'dpz.cena', label: 'Новая цена позиции', group: 'Строка таблицы допсоглашения', row: true },
+  { key: 'dpz.kolichestvo', label: 'Добавленное количество', group: 'Строка таблицы допсоглашения', row: true },
+  { key: 'dpz.summa', label: 'Стоимость добавленного количества', group: 'Строка таблицы допсоглашения', row: true },
 ];
 const known = new Set(templateVariables.map(v => v.key));
 export const variableLabel = (key: string) => templateVariables.find(v => v.key === key)?.label ?? key;
-export const isRowVariable = (key: string) => key.startsWith('poz.');
+export const isRowVariable = (key: string) => key.startsWith('poz.') || key.startsWith('dpz.');
+/** Пространство строковой таблицы: poz — позиции договора, dpz — позиции допсоглашения. */
+export const rowNamespace = (key: string) => key.split('.')[0] ?? '';
 /** Variables replaced by a picture (signature, stamp) instead of text. */
 export const imageVariables = templateVariables.filter(v => v.image).map(v => v.key);
 export const isImageVariable = (key: string) => imageVariables.includes(key);
@@ -174,11 +185,13 @@ function tableRows(xml: string): { start: number; end: number }[] {
   }
   return rows;
 }
-export function fillXml(xml: string, values: Record<string, string>, rows: Record<string, string>[], raw: Record<string, string> = {}): string {
+export function fillXml(xml: string, values: Record<string, string>, rows: Record<string, string>[], raw: Record<string, string> = {}, extraRows: Record<string, Record<string, string>[]> = {}): string {
   let out = xml;
   for (const row of tableRows(xml).reverse()) {
-    const source = xml.slice(row.start, row.end); if (!findVariables(source).some(isRowVariable)) continue;
-    out = out.slice(0, row.start) + rows.map(r => {
+    const source = xml.slice(row.start, row.end); const vars = findVariables(source); if (!vars.some(isRowVariable)) continue;
+    // Каждая строковая таблица заполняется своим набором: poz — позиции договора, dpz — позиции соглашения.
+    const ns = rowNamespace(vars.find(isRowVariable) ?? 'poz.'); const blockRows = ns === 'poz' ? rows : (extraRows[ns] ?? []);
+    out = out.slice(0, row.start) + blockRows.map(r => {
       let filled = fillText(source, { values: r, only: isRowVariable });
       if (r['__direction'] === 'true') {
         filled = filled.replace(/<w:shd\b[^>]*\/>/g, '').replace(/<w:tcPr>/g, '<w:tcPr><w:shd w:fill="FFF2CC"/>');
@@ -199,7 +212,7 @@ export function inspectTemplate(file: Uint8Array): TemplateCheck {
   const unknown = variables.filter(v => !known.has(v));
   const document = strFromU8(parts['word/document.xml']);
   const rowsInTable = tableRows(document).some(r => findVariables(document.slice(r.start, r.end)).some(isRowVariable));
-  const error = unknown.length ? unknown.map(v => `Переменная {{${v}}} не найдена`).join('; ') : !variables.length ? 'В документе нет ни одной переменной' : variables.some(isRowVariable) && !rowsInTable ? 'Переменные позиции ({{poz…}}) должны стоять в строке таблицы' : '';
+  const error = unknown.length ? unknown.map(v => `Переменная {{${v}}} не найдена`).join('; ') : !variables.length ? 'В документе нет ни одной переменной' : variables.some(isRowVariable) && !rowsInTable ? 'Переменные позиции ({{poz…}} / {{dpz…}}) должны стоять в строке таблицы' : '';
   return { ok: !error, variables, unknown, error };
 }
 /** `rise` is the share of the picture's height that stands above the top of its line: 0.5 centres it on the line. */
@@ -239,7 +252,7 @@ function pictureXml(relId: string, name: string, widthMm: number, size: { width:
 }
 const imageRelation = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image';
 /** Fills the template. `images` are put in place of picture variables; without them those variables leave nothing behind. */
-export function fillDocx(file: Uint8Array, values: Record<string, string>, rows: Record<string, string>[], images: TemplateImage[] = []): Uint8Array {
+export function fillDocx(file: Uint8Array, values: Record<string, string>, rows: Record<string, string>[], images: TemplateImage[] = [], extraRows: Record<string, Record<string, string>[]> = {}): Uint8Array {
   const parts = unzipSync(file); let pictureId = 970000; let stored = false;
   const blank = Object.fromEntries(imageVariables.map(key => [key, '']));
   for (const name of Object.keys(parts)) {
@@ -255,7 +268,7 @@ export function fillDocx(file: Uint8Array, values: Record<string, string>, rows:
       const relsName = name.replace(/^word\//, 'word/_rels/') + '.rels'; const rels = parts[relsName];
       parts[relsName] = strToU8(rels ? strFromU8(rels).replace('</Relationships>', `${relations.join('')}</Relationships>`) : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${relations.join('')}</Relationships>`);
     }
-    parts[name] = strToU8(fillXml(xml, { ...blank, ...values }, rows, raw).replaceAll(docPrMark, () => String(pictureId++)));
+    parts[name] = strToU8(fillXml(xml, { ...blank, ...values }, rows, raw, extraRows).replaceAll(docPrMark, () => String(pictureId++)));
   }
   const types = parts['[Content_Types].xml'];
   if (stored && types && !/Extension="png"/i.test(strFromU8(types))) parts['[Content_Types].xml'] = strToU8(strFromU8(types).replace(/<Types[^>]*>/, open => `${open}<Default Extension="png" ContentType="image/png"/>`));

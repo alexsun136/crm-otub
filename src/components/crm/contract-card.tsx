@@ -2,14 +2,16 @@ import { tenderStatuses } from '@/lib/tender';
 import { frameworkGroups } from '@/lib/framework-groups';
 import { DateField } from './date-field';
 import { useRef, useState, type FormEvent } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import { CircleAlert, CircleCheck, Download, FileText, LoaderCircle, Pencil, Plus, Send, Trash2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { addendumSchema, contractFileKinds, documentFlows, edoOperators, frameworkType, invoiceSchema, missingContractData, templateFits, type ContractFileKind } from '@/lib/contract';
-import { changeContract, saveContractAddendum, saveContractInvoice, setContractFlow, uploadContractFile, type ContractAction } from '@/lib/contract.functions';
+import { addendumSchema, contractFileKinds, documentFlows, edoOperators, frameworkType, invoiceSchema, missingContractData, paymentModeLabel, templateFits, type ContractFileKind } from '@/lib/contract';
+import { changeContract, getContractPositions, saveContractAddendum, saveContractInvoice, setContractFlow, signContractAddendum, uploadContractFile, type ContractAction } from '@/lib/contract.functions';
+import { ServiceSelection } from './service-selection';
+import { appendServices } from '@/lib/service-selection';
 import { canAccess, directoryValues, friendlyError, fullDate, isInvoiceFile, managesContractFiles, managesInvoices, money, todayDate } from '@/lib/crm-rules';
 import { imageVariables } from '@/lib/docx-template';
 import { facsimileAllowed } from '@/lib/organization';
@@ -123,36 +125,83 @@ function Invoices({ data, documentId, addendumId, tools, manage }: { data: CrmDa
   </div>;
 }
 
+/** Сохранённая позиция соглашения может быть неполной (изменение несёт только item_id + цену/количество). */
+type StoredItem = { item_id?: string; name?: string; doc?: string; hours?: number; quantity?: number; price?: number | null; unit?: string; currency?: string; service_id?: string; direction_id?: string; direction_name?: string; direction_order?: number; service_order?: number };
+type AddendumRow = { key: string; mode: 'new' | 'change'; item_id?: string | undefined; name: string; doc: string; hours: number; quantity: number; price: string; unit: string; currency: string; service_id?: string | undefined; direction_id?: string | undefined; direction_name?: string | undefined; direction_order?: number | undefined; service_order?: number | undefined };
+const rowKey = () => crypto.randomUUID();
+function initAddendumRows(addendum: ContractAddendum | null): AddendumRow[] {
+  const items = Array.isArray(addendum?.items) ? (addendum?.items as unknown as StoredItem[]) : [];
+  return items.map(it => ({ key: it.item_id ?? rowKey(), mode: it.name ? 'new' : 'change', item_id: it.item_id, name: it.name ?? '', doc: it.doc ?? '', hours: it.hours ?? 0, quantity: it.quantity ?? 0, price: it.price === null || it.price === undefined ? '' : String(it.price), unit: it.unit ?? 'Услуга', currency: it.currency ?? 'Рубль', service_id: it.service_id, direction_id: it.direction_id, direction_name: it.direction_name, direction_order: it.direction_order, service_order: it.service_order }));
+}
 function AddendumForm({ data, contract, addendum, onClose }: { data: CrmData; contract: Document; addendum: ContractAddendum | null; onClose: () => void }) {
-  const { refresh } = useCrm(); const save = useServerFn(saveContractAddendum); const clientType = data.clients.find(client => client.id === contract.client_id)?.type;
+  const { refresh } = useCrm(); const save = useServerFn(saveContractAddendum); const getPositions = useServerFn(getContractPositions); const clientType = data.clients.find(client => client.id === contract.client_id)?.type;
   const templates = data.templates.filter(template => template.id === addendum?.template_id || templateFits(template, { category: 'Допсоглашение', domain: contract.domain, clientType }));
+  const positions = useQuery({ queryKey: ['contract-positions', contract.id], queryFn: () => getPositions({ data: { document_id: contract.id } }) });
   const [date, setDate] = useState(addendum?.date ?? todayDate()); const [changes, setChanges] = useState(addendum?.changes ?? ''); const [total, setTotal] = useState(addendum?.total === null || addendum?.total === undefined ? '' : String(addendum.total));
   const [templateId, setTemplateId] = useState(addendum ? addendum.template_id ?? '' : templates[0]?.id ?? ''); const [error, setError] = useState('');
+  const [rows, setRows] = useState<AddendumRow[]>(() => initAddendumRows(addendum)); const [picking, setPicking] = useState(false);
   const mutation = useMutation({ mutationFn: (input: unknown) => save({ data: input as never }), onSuccess: () => { refresh(); toast.success(addendum ? 'Соглашение сохранено' : 'Дополнительное соглашение создано'); onClose(); }, onError: e => setError(friendlyError(e)) });
-  const submit = (event: FormEvent) => { event.preventDefault(); event.stopPropagation(); setError(''); const parsed = addendumSchema.safeParse({ ...(addendum ? { id: addendum.id } : {}), document_id: contract.id, date, changes, total: total.trim() === '' ? null : total, template_id: templateId || null }); if (!parsed.success) { setError(parsed.error.issues.map(issue => issue.message).join('; ')); return; } mutation.mutate(parsed.data); };
+  const setRow = (key: string, patch: Partial<AddendumRow>) => setRows(rs => rs.map(r => r.key === key ? { ...r, ...patch } : r));
+  const removeRow = (key: string) => setRows(rs => rs.filter(r => r.key !== key));
+  const addNew = () => setRows(rs => [...rs, { key: rowKey(), mode: 'new', name: '', doc: '', hours: 0, quantity: 0, price: '', unit: 'Услуга', currency: 'Рубль' }]);
+  const addChange = () => setRows(rs => [...rs, { key: rowKey(), mode: 'change', item_id: positions.data?.[0]?.item_id, name: '', doc: '', hours: 0, quantity: 0, price: '', unit: 'Услуга', currency: 'Рубль' }]);
+  const submit = (event: FormEvent) => { event.preventDefault(); event.stopPropagation(); setError('');
+    const items = rows.map(r => r.mode === 'change'
+      ? { item_id: r.item_id, price: r.price.trim() === '' ? null : Number(r.price), quantity: r.quantity }
+      : { item_id: r.item_id, name: r.name, doc: r.doc, hours: r.hours, quantity: r.quantity, price: r.price.trim() === '' ? 0 : Number(r.price), unit: r.unit, currency: r.currency, service_id: r.service_id, direction_id: r.direction_id, direction_name: r.direction_name, direction_order: r.direction_order, service_order: r.service_order });
+    const parsed = addendumSchema.safeParse({ ...(addendum ? { id: addendum.id } : {}), document_id: contract.id, date, changes, total: total.trim() === '' ? null : total, template_id: templateId || null, items }); if (!parsed.success) { setError(parsed.error.issues.map(issue => issue.message).join('; ')); return; } mutation.mutate(parsed.data); };
   return <form onSubmit={submit} className="contract-inline">{error && <div className="form-error" role="alert">{error}</div>}<div className="form-grid">
     <label className="form-field">Номер<input className="field-input" value={addendum ? String(addendum.number) : 'Присвоится автоматически'} disabled /></label>
     <label className="form-field">Дата соглашения *<DateField value={date} onChange={setDate} required /></label>
     <label className="form-field full">Основание или описание изменений<textarea className="field-input" value={changes} onChange={event => setChanges(event.target.value)} maxLength={5000} /></label>
     <label className="form-field">Новая или дополнительная стоимость, ₽<input className="field-input" type="number" min={0} step="0.01" value={total} onChange={event => setTotal(event.target.value)} /></label>
     <label className="form-field">Шаблон соглашения<select className="field-input" value={templateId} onChange={event => setTemplateId(event.target.value)}><option value="">Без шаблона</option>{templates.map(template => <option key={template.id} value={template.id}>{template.name}{template.status !== 'active' ? ' (не активен)' : ''}</option>)}</select>{templates.length === 0 && <span className="form-notice">Шаблонов дополнительного соглашения пока нет: администратор добавляет их в «Настройки» → «Шаблоны».</span>}</label>
-  </div><div className="form-footer"><Button type="button" variant="outline" size="sm" onClick={onClose}>Отмена</Button><Button type="submit" size="sm" disabled={mutation.isPending}>{mutation.isPending && <LoaderCircle className="animate-spin" />}{addendum ? 'Сохранить соглашение' : 'Создать соглашение'}</Button></div></form>;
+  </div>
+  <div className="contract-block">
+    <div className="contract-block-head"><h3>Позиции соглашения</h3><div className="row-actions"><Button type="button" variant="outline" size="sm" onClick={addNew}><Plus />Новая позиция</Button><Button type="button" variant="outline" size="sm" onClick={() => setPicking(true)}>Выбрать из справочника</Button><Button type="button" variant="outline" size="sm" onClick={addChange} disabled={!positions.data?.length} title={positions.data?.length ? undefined : 'В договоре пока нет позиций'}><Pencil />Изменить позицию</Button></div></div>
+    <p className="form-notice">Новая позиция получает постоянный item_id. Изменение ссылается на позицию договора и несёт новую цену и/или добавленное количество. В позициях договора соглашение учитывается только после подписания.</p>
+    {rows.length === 0 && <p className="form-notice">Позиций нет: соглашение меняет только текст или стоимость.</p>}
+    {rows.map(r => <div className="contract-inline" key={r.key}><div className="form-grid">
+      {r.mode === 'new' ? <>
+        <label className="form-field full">Наименование услуги *<input className="field-input" value={r.name} onChange={e => setRow(r.key, { name: e.target.value })} maxLength={1000} required /></label>
+        <label className="form-field">Часы<input className="field-input" type="number" min={0} value={r.hours} onChange={e => setRow(r.key, { hours: Number(e.target.value) })} /></label>
+        <label className="form-field">Добавленное количество<input className="field-input" type="number" min={0} value={r.quantity} onChange={e => setRow(r.key, { quantity: Number(e.target.value) })} /></label>
+        <label className="form-field">Цена, ₽<input className="field-input" type="number" min={0} step="0.01" value={r.price} onChange={e => setRow(r.key, { price: e.target.value })} /></label>
+        <label className="form-field">Ед. изм.<input className="field-input" value={r.unit} onChange={e => setRow(r.key, { unit: e.target.value })} maxLength={40} /></label>
+      </> : <>
+        <label className="form-field full">Позиция договора<select className="field-input" value={r.item_id ?? ''} onChange={e => setRow(r.key, { item_id: e.target.value })}>{(positions.data ?? []).map(p => <option key={p.item_id} value={p.item_id}>{p.name} · {money(p.price)} · кол-во {p.quantity}</option>)}</select></label>
+        <label className="form-field">Новая цена, ₽<input className="field-input" type="number" min={0} step="0.01" value={r.price} onChange={e => setRow(r.key, { price: e.target.value })} placeholder="Пусто — без изменения" /></label>
+        <label className="form-field">Добавленное количество<input className="field-input" type="number" min={0} value={r.quantity} onChange={e => setRow(r.key, { quantity: Number(e.target.value) })} /></label>
+      </>}
+    </div><Button type="button" variant="ghost" size="sm" onClick={() => removeRow(r.key)}><Trash2 size={14} />Убрать</Button></div>)}
+  </div>
+  <div className="form-footer"><Button type="button" variant="outline" size="sm" onClick={onClose}>Отмена</Button><Button type="submit" size="sm" disabled={mutation.isPending}>{mutation.isPending && <LoaderCircle className="animate-spin" />}{addendum ? 'Сохранить соглашение' : 'Создать соглашение'}</Button></div>
+  {picking && <ServiceSelection directions={data.serviceDirections} services={data.services} items={[]} onAdd={services => { setRows(rs => [...rs, ...appendServices([], services, false, data.serviceDirections).map(l => ({ key: rowKey(), mode: 'new' as const, name: l.name, doc: l.doc, hours: l.hours, quantity: 0, price: String(l.price), unit: l.unit, currency: l.currency, service_id: l.service_id, direction_id: l.direction_id, direction_name: l.direction_name, direction_order: l.direction_order, service_order: l.service_order }))]); setPicking(false); }} onClose={() => setPicking(false)} />}</form>;
 }
 function Addenda({ data, contract, tools, allowed, access }: { data: CrmData; contract: Document; tools: Tools; allowed: boolean; access: ContractAccess }) {
+  const { refresh } = useCrm(); const sign = useServerFn(signContractAddendum); const getPositions = useServerFn(getContractPositions);
   const [facsimile, setFacsimile] = useState(false);
   const [form, setForm] = useState<{ addendum: ContractAddendum | null } | null>(null);
+  const [signing, setSigning] = useState<{ id: string; date: string } | null>(null);
+  const positions = useQuery({ queryKey: ['contract-positions', contract.id], queryFn: () => getPositions({ data: { document_id: contract.id } }) });
+  const signMutation = useMutation({ mutationFn: (input: { id: string; date: string }) => sign({ data: input }), onSuccess: () => { refresh(); toast.success('Соглашение подписано'); setSigning(null); }, onError: e => toast.error(friendlyError(e), { duration: 9000 }) });
   const addenda = data.addenda.filter(addendum => addendum.document_id === contract.id).sort((a, b) => a.number - b.number);
   return <div>
-    <div className="contract-block-head"><p className="form-notice">Соглашение остаётся связанным с договором и не меняет его условия само: договор показывает то, что было согласовано изначально.</p>{!form && access.edit && <Button type="button" onClick={() => setForm({ addendum: null })}><Plus />Создать дополнительное соглашение</Button>}</div>
+    <div className="contract-block-head"><p className="form-notice">Соглашение учитывается в позициях договора только после подписания. Подписанное соглашение нельзя изменить или удалить: правка оформляется новым соглашением.</p>{!form && access.edit && <Button type="button" onClick={() => setForm({ addendum: null })}><Plus />Создать дополнительное соглашение</Button>}</div>
+    {positions.data && positions.data.length > 0 && <div className="contract-block"><div className="contract-block-head"><h3>Позиции договора с учётом подписанных соглашений</h3></div><div className="table-wrap"><table className="crm-table"><thead><tr><th>Услуга</th><th>Кол-во</th><th>Цена</th><th>Сумма</th><th>Источник</th></tr></thead><tbody>{positions.data.map(p => <tr key={p.item_id}><td>{p.name}</td><td>{p.quantity}</td><td>{money(p.price)}</td><td>{money(p.summa)}</td><td>{p.source_number ? `Соглашение № ${p.source_number}` : 'Договор'}{p.added_quantity > 0 ? ` · +${p.added_quantity}` : ''}</td></tr>)}</tbody></table></div></div>}
     {allowed && access.edit && addenda.length > 0 && <FacsimileChoice value={facsimile} onChange={setFacsimile} ready />}
     {form && !form.addendum && <AddendumForm data={data} contract={contract} addendum={null} onClose={() => setForm(null)} />}
     {!addenda.length && !form && <div className="empty-state"><FileText size={27} /><strong>Дополнительных соглашений нет</strong><p>{access.edit ? 'Создайте соглашение, чтобы оформить изменение условий договора.' : 'Соглашения оформляет ответственный менеджер или руководитель.'}</p></div>}
-    {addenda.map(addendum => { const versions = data.documentFiles.filter(file => file.addendum_id === addendum.id).sort((a, b) => b.version - a.version); const template = data.templates.find(item => item.id === addendum.template_id);
+    {addenda.map(addendum => { const versions = data.documentFiles.filter(file => file.addendum_id === addendum.id).sort((a, b) => b.version - a.version); const template = data.templates.find(item => item.id === addendum.template_id); const signed = !!addendum.signed_at; const items = Array.isArray(addendum.items) ? (addendum.items as unknown as StoredItem[]) : [];
       return <section className="contract-addendum" key={addendum.id}>
-        <div className="contract-block-head"><h3>Дополнительное соглашение № {addendum.number} от {fullDate(addendum.date)}</h3>{access.edit && <div className="row-actions"><Button variant="ghost" size="icon" title={`Изменить соглашение № ${addendum.number}`} onClick={() => setForm({ addendum })}><Pencil size={15} /></Button><Button variant="ghost" size="icon" title={`Удалить соглашение № ${addendum.number}`} disabled={tools.busy} onClick={() => { if (window.confirm(`Удалить дополнительное соглашение № ${addendum.number} вместе с файлами и счетами?`)) tools.act.mutate({ action: 'addendum_delete', id: addendum.id }); }}><Trash2 size={15} /></Button></div>}</div>
-        {form?.addendum?.id === addendum.id ? <AddendumForm data={data} contract={contract} addendum={addendum} onClose={() => setForm(null)} /> : <>
+        <div className="contract-block-head"><h3>Дополнительное соглашение № {addendum.number} от {fullDate(addendum.date)}</h3>{access.edit && !signed && <div className="row-actions"><Button variant="ghost" size="icon" title={`Изменить соглашение № ${addendum.number}`} onClick={() => setForm({ addendum })}><Pencil size={15} /></Button><Button variant="ghost" size="icon" title={`Удалить соглашение № ${addendum.number}`} disabled={tools.busy} onClick={() => { if (window.confirm(`Удалить дополнительное соглашение № ${addendum.number} вместе с файлами и счетами?`)) tools.act.mutate({ action: 'addendum_delete', id: addendum.id }); }}><Trash2 size={15} /></Button></div>}</div>
+        {form?.addendum?.id === addendum.id && !signed ? <AddendumForm data={data} contract={contract} addendum={addendum} onClose={() => setForm(null)} /> : <>
+          <p className="form-notice">{signed ? `Подписано ${fullDate(addendum.signed_at ?? '')} · позиции договора обновлены.` : 'Не подписано — позиции договора пока не меняет.'}</p>
           <p className="license-comment">{addendum.changes || 'Описание изменений не заполнено.'}</p>
+          {items.length > 0 && <div className="table-wrap"><table className="crm-table"><thead><tr><th>Услуга</th><th>Вид</th><th>Новая цена</th><th>Добавлено</th></tr></thead><tbody>{items.map((it, i) => <tr key={it.item_id ?? i}><td>{it.name || positions.data?.find(p => p.item_id === it.item_id)?.name || 'Позиция договора'}</td><td>{it.name ? 'Новая позиция' : 'Изменение'}</td><td>{it.price === null || it.price === undefined ? '—' : money(Number(it.price))}</td><td>{it.quantity ?? 0}</td></tr>)}</tbody></table></div>}
           <p className="form-notice">{addendum.total === null ? 'Стоимость не меняется' : `Новая или дополнительная стоимость: ${money(Number(addendum.total))}`} · {template ? `шаблон «${template.name}», версия ${template.version}` : 'шаблон не выбран'}</p>
+          {access.edit && !signed && signing?.id !== addendum.id && <div className="contract-actions"><Button size="sm" variant="outline" disabled={tools.busy} onClick={() => setSigning({ id: addendum.id, date: todayDate() })}><CircleCheck />Подписать</Button></div>}
+          {signing?.id === addendum.id && <div className="contract-inline"><div className="form-grid"><label className="form-field">Дата подписания *<DateField value={signing.date} onChange={value => setSigning({ id: addendum.id, date: value })} required /></label></div><div className="form-footer"><Button type="button" variant="outline" size="sm" onClick={() => setSigning(null)}>Отмена</Button><Button type="button" size="sm" disabled={signMutation.isPending} onClick={() => signMutation.mutate({ id: addendum.id, date: signing.date })}>{signMutation.isPending && <LoaderCircle className="animate-spin" />}Подписать</Button></div><p className="form-notice">После подписания соглашение станет неизменным и учтётся в позициях договора.</p></div>}
           {(access.edit || access.files) && <div className="contract-actions">{access.edit && <Button size="sm" disabled={!template || tools.busy} onClick={() => tools.act.mutate({ action: 'addendum_generate', id: addendum.id, facsimile })}><FileText />{versions.length ? 'Сформировать новую версию' : 'Сформировать соглашение'}{facsimile ? ' с подписью и печатью' : ''}</Button>}{access.files && <UploadButton label="Скан соглашения" disabled={tools.busy} onPick={file => tools.send.mutate({ documentId: contract.id, addendumId: addendum.id, kind: 'scan', file })} />}</div>}
           <div className="version-list">{versions.map(file => <div className="version-row" key={file.id}><div><strong>Версия {file.version}</strong> · {stamp(file.created_at)}<small>{file.file_name} · шаблон «{file.template_name}», версия {file.template_version}{file.facsimile ? facsimileNote : ''}</small></div><Button variant="outline" size="sm" disabled={tools.busy || (file.facsimile && !allowed)} title={file.facsimile && !allowed ? 'Файл с подписью и печатью скачивает сотрудник, которому администратор дал это право' : undefined} onClick={() => tools.files.download.mutate(file.id)}><Download />DOCX</Button></div>)}</div>
           <FileRows files={data.contractFiles.filter(file => file.addendum_id === addendum.id && !file.invoice_id)} tools={tools} canDelete={file => isInvoiceFile(file) ? access.invoices : access.files} />
@@ -202,6 +251,7 @@ export function ContractCard({ id, onClose, open }: { id: string; onClose: () =>
           {!tender && <div><dt>Вид договора</dt><dd>{contract.contract_type || '—'}</dd></div>}
           <div><dt>Стоимость</dt><dd>{framework ? 'Не фиксируется' : <strong>{money(contract.total)}</strong>} · {contract.vat_text}</dd></div>
           {!tender && <div><dt>Порядок оплаты</dt><dd>{contract.payment_terms || '—'}</dd></div>}
+          {!tender && <div><dt>Режим оплаты</dt><dd>{paymentModeLabel(contract.payment_mode)}{contract.status !== 'Подписан' && !contract.payment_mode ? ' · нужен перед подписанием' : ''}</dd></div>}
           <div><dt>Контактное лицо</dt><dd>{person ? `${person.name}${link?.position ? `, ${link.position}` : ''}` : '—'}</dd></div>
           <div><dt>Ответственный менеджер</dt><dd>{employee?.name ?? '—'}</dd></div>
           {!tender && <div><dt>Коммерческое предложение</dt><dd>{proposal ? `№ ${proposal.number} от ${fullDate(proposal.date)}` : contract.proposal_id ? 'КП недоступно' : 'Без КП'}</dd></div>}
