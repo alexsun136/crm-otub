@@ -39,8 +39,16 @@ describe('вкладка «Заявки» в карточке', () => {
     expect(screen.getByText('Программа А · 2 чел.')).toBeVisible();
     expect(screen.getByText('Отправлена')).toBeVisible();
   });
-  it('у контракта вкладки заявок нет', () => {
-    show({ kind: 'Контракт' } as Partial<Document>);
-    expect(screen.queryByRole('tab', { name: /Заявки/ })).not.toBeInTheDocument();
+  it('у контракта в «Действует» вкладка и создание есть', () => {
+    show({ kind: 'Контракт', status: 'Действует' } as Partial<Document>);
+    expect(screen.getByRole('tab', { name: /Заявки/ })).toBeVisible();
+    fireEvent.click(screen.getByRole('tab', { name: /Заявки/ }));
+    expect(screen.getByRole('button', { name: /Новая заявка/ })).toBeVisible();
+  });
+  it('у исполненного контракта заявки не создаются', () => {
+    show({ kind: 'Контракт', status: 'Исполнен' } as Partial<Document>);
+    fireEvent.click(screen.getByRole('tab', { name: /Заявки/ }));
+    expect(screen.queryByRole('button', { name: /Новая заявка/ })).not.toBeInTheDocument();
+    expect(screen.getByText('Заявки создаются только по контракту в статусе «Действует».')).toBeVisible();
   });
 });

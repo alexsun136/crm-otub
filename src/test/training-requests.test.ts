@@ -70,10 +70,10 @@ function fakeDb(rules: (call: Call) => { data?: unknown; error?: { message: stri
   } as never;
 }
 
-const baseRules = (over: { status?: string; role?: string; editing?: boolean } = {}) => {
+const baseRules = (over: { status?: string; role?: string; editing?: boolean; kind?: string } = {}) => {
   let requestsSelects = 0;
   return (call: Call) => {
-    if (call.table === 'documents') return { data: { id: DOC, kind: 'Договор', status: over.status ?? 'Подписан', owner_id: OWNER, demo: false, contract_type: 'С фиксированной стоимостью' } };
+    if (call.table === 'documents') return { data: { id: DOC, kind: over.kind ?? 'Договор', status: over.status ?? 'Подписан', owner_id: OWNER, demo: false, contract_type: 'С фиксированной стоимостью' } };
     if (call.table === 'user_roles') return { data: { role: over.role ?? 'manager' } };
     if (call.table === 'requests' && call.op === 'select') { requestsSelects += 1; return { data: over.editing && requestsSelects === 1 ? { status: 'draft', document_id: DOC } : request() }; }
     if (call.table === 'requests') return { data: { id: REQ } };
@@ -88,6 +88,13 @@ describe('серверные заявки', () => {
   });
   it('заявка только по подписанному договору', async () => {
     await expect(saveRequest(fakeDb(baseRules({ status: 'Черновик' })), OWNER, input)).rejects.toThrow('Подписан');
+  });
+  it('контракт в «Действует» принимает заявку', async () => {
+    const result = await saveRequest(fakeDb(baseRules({ kind: 'Контракт', status: 'Действует' })), OWNER, input);
+    expect(result.id).toBe(REQ);
+  });
+  it('исполненный контракт заявку не принимает', async () => {
+    await expect(saveRequest(fakeDb(baseRules({ kind: 'Контракт', status: 'Исполнен' })), OWNER, input)).rejects.toThrow('Действует');
   });
   it('владелец создаёт черновик и услуги', async () => {
     const calls: Call[] = [];

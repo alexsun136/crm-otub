@@ -244,7 +244,7 @@ export function ContractCard({ id, onClose, open }: { id: string; onClose: () =>
         <Button size="sm" disabled={!access.edit || !template || missing.length > 0 || tools.busy} title={!access.edit ? 'Формирует ответственный менеджер или руководитель' : !template ? 'Выберите шаблон в карточке договора' : missing.length > 0 ? 'Сначала заполните недостающие данные' : undefined} onClick={() => tools.files.generate.mutate({ id: contract.id, facsimile: stamped })}>{tools.files.generate.isPending ? <LoaderCircle className="animate-spin" /> : <FileText />}{versions.length ? 'Сформировать новую версию' : 'Сформировать договор'}{stamped ? ' с подписью и печатью' : ''}</Button></>}
       </div>
     </header>
-    <div className="tabs-bar scroll" role="tablist" aria-label={tender ? 'Разделы контракта' : 'Разделы договора'}>{tabs.filter(([key]) => tender ? key !== 'requests' : (key !== 'purchase' && key !== 'services')).map(([key, label]) => <Button key={key} type="button" role="tab" aria-selected={tab === key} variant="ghost" className={tab === key ? 'selected' : ''} onClick={() => setTab(key)}>{tender && key === 'contract' ? 'Основные сведения' : label}{count[key] > 0 && <b>{count[key]}</b>}</Button>)}</div>
+    <div className="tabs-bar scroll" role="tablist" aria-label={tender ? 'Разделы контракта' : 'Разделы договора'}>{tabs.filter(([key]) => tender || (key !== 'purchase' && key !== 'services')).map(([key, label]) => <Button key={key} type="button" role="tab" aria-selected={tab === key} variant="ghost" className={tab === key ? 'selected' : ''} onClick={() => setTab(key)}>{tender && key === 'contract' ? 'Основные сведения' : label}{count[key] > 0 && <b>{count[key]}</b>}</Button>)}</div>
     {tab === 'contract' && <div className="document-card-body">
       <aside className="contract-side document-card-details" aria-label={tender ? 'Сведения о контракте' : 'Сведения о договоре'}>
         {!tender && (missing.length > 0 ? <div className="missing-list" role="alert"><CircleAlert />{missingMessage(missing, 'договор')}</div> : template ? <div className="ready-note"><CircleCheck />Данных карточки достаточно, договор можно формировать.</div> : <div className="missing-list" role="alert"><CircleAlert />Шаблон не выбран: файл Word сформировать нельзя.</div>)}
@@ -288,7 +288,7 @@ export function ContractCard({ id, onClose, open }: { id: string; onClose: () =>
       </section>
     </div>}
     {tab === 'addenda' && <div className="contract-scroll"><Addenda data={data} contract={contract} tools={tools} allowed={allowed} access={access} /></div>}
-    {tab === 'requests' && !tender && <div className="contract-scroll"><Requests data={data} contract={contract} tools={tools} access={access} /></div>}
+    {tab === 'requests' && <div className="contract-scroll"><Requests data={data} contract={contract} tools={tools} access={access} /></div>}
   </DialogContent></Dialog>;
 }
 
@@ -304,15 +304,17 @@ function Requests({ data, contract, tools, access }: { data: CrmData; contract: 
   const requests = (data.requests ?? []).filter(request => request.document_id === contract.id);
   const services = (data.requestServices ?? []).filter(service => requests.some(request => request.id === service.request_id));
   const reserved = reservedByPosition(requests, services);
-  const framework = contract.contract_type === frameworkType;
-  const canCreate = access.edit && contract.status === 'Подписан' && !contract.demo;
+  // Контракт — фиксированный объём закупки: остаток ограничивает всегда; договор — только при фиксированной стоимости.
+  const limited = contract.kind === 'Контракт' || contract.contract_type !== frameworkType;
+  const activeStatus = contract.kind === 'Контракт' ? 'Действует' : 'Подписан';
+  const canCreate = access.edit && contract.status === activeStatus && !contract.demo;
   const fail = (error: Error) => toast.error(friendlyError(error), { duration: 9000 });
   const act = useMutation({ mutationFn: (input: { kind: 'submit' | 'cancel' | 'delete'; id: string }) => input.kind === 'submit' ? submit({ data: { id: input.id } }) : input.kind === 'cancel' ? cancel({ data: { id: input.id } }) : remove({ data: { id: input.id } }), onSuccess: (_r, input) => { refresh(); toast.success(input.kind === 'submit' ? 'Заявка отправлена' : input.kind === 'cancel' ? 'Заявка отменена' : 'Черновик удалён'); }, onError: fail });
   const rows = positions.data ?? [];
   return <div className="contract-addenda-list">
     <div className="contract-block-head"><h3>Заявки на обучение</h3>{canCreate && <Button size="sm" onClick={() => setForm({})}><Plus />Новая заявка</Button>}</div>
-    {!canCreate && <p className="form-notice">{contract.status !== 'Подписан' ? 'Заявки создаются только по договору в статусе «Подписан».' : 'Заявки ведёт ответственный менеджер или руководитель.'}</p>}
-    {rows.length > 0 && <div className="table-wrap"><table className="crm-table"><thead><tr><th>Позиция</th><th>Ед. изм.</th><th>По договору</th><th>Зарезервировано</th><th>Остаток</th></tr></thead><tbody>{rows.map(row => { const left = positionRemainder(Number(row.quantity), reserved.get(row.item_id) ?? 0, framework); return <tr key={row.item_id}><td>{row.name}</td><td>{row.unit}</td><td>{row.quantity}</td><td>{reserved.get(row.item_id) ?? 0}</td><td>{left === null ? 'без ограничений' : left}</td></tr>; })}</tbody></table></div>}
+    {!canCreate && <p className="form-notice">{contract.status !== activeStatus ? (contract.kind === 'Контракт' ? 'Заявки создаются только по контракту в статусе «Действует».' : 'Заявки создаются только по договору в статусе «Подписан».') : 'Заявки ведёт ответственный менеджер или руководитель.'}</p>}
+    {rows.length > 0 && <div className="table-wrap"><table className="crm-table"><thead><tr><th>Позиция</th><th>Ед. изм.</th><th>По договору</th><th>Зарезервировано</th><th>Остаток</th></tr></thead><tbody>{rows.map(row => { const left = positionRemainder(Number(row.quantity), reserved.get(row.item_id) ?? 0, !limited); return <tr key={row.item_id}><td>{row.name}</td><td>{row.unit}</td><td>{row.quantity}</td><td>{reserved.get(row.item_id) ?? 0}</td><td>{left === null ? 'без ограничений' : left}</td></tr>; })}</tbody></table></div>}
     {form && <RequestForm data={data} contract={contract} request={form.request} positions={rows} onClose={() => setForm(null)} />}
     {requests.length === 0 && <p className="form-notice">Заявок по этому договору пока нет.</p>}
     {requests.map(request => {

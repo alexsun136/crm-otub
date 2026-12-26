@@ -6,7 +6,7 @@ type RegisterInput = { id: string; reg_number: string; reg_year: number };
 
 async function contractForRequest(db: Db, documentId: string) {
   const doc = await db.from('documents').select('id,kind,status,owner_id,demo,contract_type').eq('id', documentId).single();
-  if (doc.error || doc.data.kind !== 'Договор') throw new Error('Договор не найден или у вас нет к нему доступа');
+  if (doc.error || !['Договор', 'Контракт'].includes(doc.data.kind)) throw new Error('Договор или контракт не найден или у вас нет к нему доступа');
   if (doc.data.demo) throw new Error('Демонстрационные записи доступны только для просмотра');
   return doc.data;
 }
@@ -20,8 +20,9 @@ export async function saveRequest(db: Db, userId: string, data: RequestInput) {
     if (current.error) throw new Error('Заявка не найдена или у вас нет к ней доступа');
     if (current.data.status !== 'draft') throw new Error('Заявка уже отправлена: состав и количество меняются только в черновике');
     if (current.data.document_id !== data.document_id) throw new Error('Заявка относится к другому договору');
-  } else if (doc.status !== 'Подписан') {
-    throw new Error('Заявка создаётся только по договору в статусе «Подписан»');
+  } else {
+    const required = doc.kind === 'Контракт' ? 'Действует' : 'Подписан';
+    if (doc.status !== required) throw new Error(doc.kind === 'Контракт' ? 'Заявка создаётся только по контракту в статусе «Действует»' : 'Заявка создаётся только по договору в статусе «Подписан»');
   }
   const fields = { item_id: data.item_id, learners_count: data.learners_count, desired_start: data.desired_start ?? null, comment: data.comment ?? '', invoice_id: data.invoice_id ?? null };
   const result = data.id
