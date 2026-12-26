@@ -194,34 +194,34 @@ BEGIN
     CROSS JOIN LATERAL jsonb_array_elements(a.items) elem
   ),
   events AS (
-    SELECT item_id, name, doc, hours, quantity, price, unit, currency,
-           direction_id, direction_name, direction_order, service_order, service_id,
-           ord, seq, quantity AS added, source_number FROM base
+    SELECT base.item_id, base.name, base.doc, base.hours, base.quantity, base.price, base.unit, base.currency,
+           base.direction_id, base.direction_name, base.direction_order, base.service_order, base.service_id,
+           base.ord, base.seq, 0 AS added, base.source_number FROM base
     UNION ALL
-    SELECT item_id, name, doc, hours, quantity, price, unit, currency,
-           direction_id, direction_name, direction_order, service_order, service_id,
-           ord, seq, quantity AS added, source_number FROM delta
+    SELECT delta.item_id, delta.name, delta.doc, delta.hours, delta.quantity, delta.price, delta.unit, delta.currency,
+           delta.direction_id, delta.direction_name, delta.direction_order, delta.service_order, delta.service_id,
+           delta.ord, delta.seq, delta.quantity AS added, delta.source_number FROM delta
   ),
   agg AS (
-    SELECT item_id,
-      sum(quantity) AS quantity,
-      sum(added) AS added_quantity,
-      (array_agg(price ORDER BY ord DESC) FILTER (WHERE price IS NOT NULL))[1] AS price,
-      (array_agg(name ORDER BY ord DESC) FILTER (WHERE name IS NOT NULL))[1] AS name,
-      (array_agg(doc ORDER BY ord DESC) FILTER (WHERE doc IS NOT NULL))[1] AS doc,
-      (array_agg(hours ORDER BY ord DESC) FILTER (WHERE hours IS NOT NULL))[1] AS hours,
-      (array_agg(unit ORDER BY ord DESC) FILTER (WHERE unit IS NOT NULL))[1] AS unit,
-      (array_agg(currency ORDER BY ord DESC) FILTER (WHERE currency IS NOT NULL))[1] AS currency,
-      (array_agg(direction_id ORDER BY ord DESC) FILTER (WHERE direction_id IS NOT NULL))[1] AS direction_id,
-      (array_agg(direction_name ORDER BY ord DESC) FILTER (WHERE direction_name IS NOT NULL))[1] AS direction_name,
-      (array_agg(direction_order ORDER BY ord DESC) FILTER (WHERE direction_order IS NOT NULL))[1] AS direction_order,
-      (array_agg(service_order ORDER BY ord DESC) FILTER (WHERE service_order IS NOT NULL))[1] AS service_order,
-      (array_agg(service_id ORDER BY ord DESC) FILTER (WHERE service_id IS NOT NULL))[1] AS service_id,
-      bool_or(ord = 0) AS in_base,
-      min(source_number) FILTER (WHERE ord > 0) AS intro_number,
-      min(ord) AS first_ord,
-      min(seq) FILTER (WHERE ord = 0) AS first_seq
-    FROM events GROUP BY item_id
+    SELECT events.item_id,
+      sum(events.quantity) AS quantity,
+      sum(events.added) AS added_quantity,
+      (array_agg(events.price ORDER BY events.ord DESC) FILTER (WHERE events.price IS NOT NULL))[1] AS price,
+      (array_agg(events.name ORDER BY events.ord DESC) FILTER (WHERE events.name IS NOT NULL))[1] AS name,
+      (array_agg(events.doc ORDER BY events.ord DESC) FILTER (WHERE events.doc IS NOT NULL))[1] AS doc,
+      (array_agg(events.hours ORDER BY events.ord DESC) FILTER (WHERE events.hours IS NOT NULL))[1] AS hours,
+      (array_agg(events.unit ORDER BY events.ord DESC) FILTER (WHERE events.unit IS NOT NULL))[1] AS unit,
+      (array_agg(events.currency ORDER BY events.ord DESC) FILTER (WHERE events.currency IS NOT NULL))[1] AS currency,
+      (array_agg(events.direction_id ORDER BY events.ord DESC) FILTER (WHERE events.direction_id IS NOT NULL))[1] AS direction_id,
+      (array_agg(events.direction_name ORDER BY events.ord DESC) FILTER (WHERE events.direction_name IS NOT NULL))[1] AS direction_name,
+      (array_agg(events.direction_order ORDER BY events.ord DESC) FILTER (WHERE events.direction_order IS NOT NULL))[1] AS direction_order,
+      (array_agg(events.service_order ORDER BY events.ord DESC) FILTER (WHERE events.service_order IS NOT NULL))[1] AS service_order,
+      (array_agg(events.service_id ORDER BY events.ord DESC) FILTER (WHERE events.service_id IS NOT NULL))[1] AS service_id,
+      bool_or(events.ord = 0) AS in_base,
+      min(events.source_number) FILTER (WHERE events.ord > 0) AS intro_number,
+      min(events.ord) AS first_ord,
+      min(events.seq) FILTER (WHERE events.ord = 0) AS first_seq
+    FROM events GROUP BY events.item_id
   )
   SELECT agg.item_id, agg.name, coalesce(agg.doc, ''), coalesce(agg.hours, 0),
          agg.quantity, coalesce(agg.price, 0), coalesce(agg.unit, ''),
