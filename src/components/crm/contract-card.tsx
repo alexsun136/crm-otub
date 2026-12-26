@@ -21,8 +21,10 @@ import { DocumentPreviewDialog } from './document-sheet';
 import { parseLines, type FormState } from './forms';
 import { documentVersions, saveFile, useProposalFiles } from './proposal-actions';
 import { useCrm, useStateChange } from './store';
+import { positionRemainder, requestPreviewAmount, requestStatusLabel, reservedByPosition, type Request } from '@/lib/requests';
+import { cancelTrainingRequest, deleteTrainingRequest, saveTrainingRequest, submitTrainingRequest } from '@/lib/requests.functions';
 
-type UploadInput = { documentId: string; addendumId?: string | null; invoiceId?: string | null; kind: ContractFileKind; file: File };
+type UploadInput = { documentId: string; addendumId?: string | null; invoiceId?: string | null; requestId?: string | null; kind: ContractFileKind; file: File };
 const stamp = (value: string) => new Date(value).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' });
 const isFileKind = (value: string): value is ContractFileKind => value in contractFileKinds;
 const facsimileNote = ' · с подписью и печатью';
@@ -46,7 +48,7 @@ function useContractTools() {
     onError: fail,
   });
   const send = useMutation({
-    mutationFn: (input: UploadInput) => { const body = new FormData(); body.set('file', input.file); body.set('document_id', input.documentId); body.set('kind', input.kind); if (input.addendumId) body.set('addendum_id', input.addendumId); if (input.invoiceId) body.set('invoice_id', input.invoiceId); return upload({ data: body }); },
+    mutationFn: (input: UploadInput) => { const body = new FormData(); body.set('file', input.file); body.set('document_id', input.documentId); body.set('kind', input.kind); if (input.addendumId) body.set('addendum_id', input.addendumId); if (input.invoiceId) body.set('invoice_id', input.invoiceId); if (input.requestId) body.set('request_id', input.requestId); return upload({ data: body }); },
     onSuccess: () => { refresh(); toast.success('Файл загружен'); }, onError: fail,
   });
   return { act, send, files, busy: act.isPending || send.isPending || files.pending };
@@ -211,7 +213,7 @@ function Addenda({ data, contract, tools, allowed, access }: { data: CrmData; co
   </div>;
 }
 
-const tabs = [['contract', 'Договор'], ['purchase', 'Сведения о закупке'], ['services', 'Услуги'], ['files', 'Файлы и сканы'], ['invoices', 'Бухгалтерия'], ['addenda', 'Доп. соглашения']] as const;
+const tabs = [['contract', 'Договор'], ['purchase', 'Сведения о закупке'], ['services', 'Услуги'], ['files', 'Файлы и сканы'], ['invoices', 'Бухгалтерия'], ['addenda', 'Доп. соглашения'], ['requests', 'Заявки']] as const;
 /** The contract card: its data and Word file, uploaded scans, invoices and supplementary agreements. */
 export function ContractCard({ id, onClose, open }: { id: string; onClose: () => void; open: (state: FormState) => void }) {
   const { data } = useCrm(); const tools = useContractTools(); const change = useStateChange(); const [tab, setTab] = useState<(typeof tabs)[number][0]>('contract'); const [kind, setKind] = useState<ContractFileKind>('scan'); const [facsimile, setFacsimile] = useState(false); const [preview, setPreview] = useState(false);
@@ -227,7 +229,7 @@ export function ContractCard({ id, onClose, open }: { id: string; onClose: () =>
   const unfit = !!template && template.contract_types.length > 0 && !template.contract_types.includes(contract.contract_type);
   const missing = unfit ? ['шаблон, подходящий для этого вида договора (кнопка «Изменить»)'] : template ? missingContractData({ number: contract.number, date: contract.date, vat: contract.vat_text, paymentTerms: contract.payment_terms, comment: contract.comment, contractType: contract.contract_type, lines, client: client ?? null, contact: person ? { name: person.name, phone: person.phone, email: person.email, position: link?.position ?? '' } : null, manager: employee ?? null, proposal: proposal ? { number: proposal.number, date: proposal.date } : null }, template.required_vars.filter(key => !key.startsWith('uc.'))) : [];
   const acts = data.contractFiles.filter(file => file.document_id === id && !file.addendum_id && !file.invoice_id && file.kind === 'act');
-  const count = { contract: 0, purchase: data.contractFiles.filter(file => file.document_id === id && !file.addendum_id && !file.invoice_id && file.kind === 'purchase').length, services: lines.length, files: data.contractFiles.filter(file => file.document_id === id && !file.addendum_id && !file.invoice_id && file.kind !== 'act' && file.kind !== 'purchase').length, invoices: data.invoices.filter(invoice => invoice.document_id === id && !invoice.addendum_id).length + acts.length, addenda: data.addenda.filter(addendum => addendum.document_id === id).length };
+  const count = { contract: 0, purchase: data.contractFiles.filter(file => file.document_id === id && !file.addendum_id && !file.invoice_id && file.kind === 'purchase').length, services: lines.length, files: data.contractFiles.filter(file => file.document_id === id && !file.addendum_id && !file.invoice_id && file.kind !== 'act' && file.kind !== 'purchase').length, invoices: data.invoices.filter(invoice => invoice.document_id === id && !invoice.addendum_id).length + acts.length, addenda: data.addenda.filter(addendum => addendum.document_id === id).length, requests: (data.requests ?? []).filter(request => request.document_id === id).length };
   const plain = <div className="table-wrap"><table className="crm-table"><thead><tr><th>Услуга</th>{!framework && <th>Кол-во</th>}<th>Ед. изм.</th><th>Цена</th>{!framework && <th>Сумма</th>}</tr></thead><tbody>{(framework ? frameworkGroups(lines).flatMap((group,index)=>[<tr key={`group-${index}`} className="framework-group"><td colSpan={3}>{index+1}. {group.name}</td></tr>,...group.lines.map((line,position)=><tr key={`${index}-${position}`}><td>{index+1}.{position+1} {line.name}</td><td>{line.unit}</td><td>{money(line.price)}</td></tr>)]) : lines.map((line, index) => <tr key={index}><td>{line.name}</td>{!framework && <td>{line.quantity}</td>}<td>{line.unit}</td><td>{money(line.price)}</td>{!framework && <td>{money(line.quantity * line.price)}</td>}</tr>))}{lines.length === 0 && <tr><td colSpan={3}>Услуги в договор не перенесены</td></tr>}</tbody></table></div>;
   const latest = versions[0]; const locked = !!latest?.facsimile && !allowed; const author = (userId: string | null) => data.employees.find(item => item.user_id === userId)?.name;
   return <Dialog open onOpenChange={state => { if (!state) onClose(); }}><DialogContent className="form-dialog contract-dialog document-card-dialog">
@@ -242,7 +244,7 @@ export function ContractCard({ id, onClose, open }: { id: string; onClose: () =>
         <Button size="sm" disabled={!access.edit || !template || missing.length > 0 || tools.busy} title={!access.edit ? 'Формирует ответственный менеджер или руководитель' : !template ? 'Выберите шаблон в карточке договора' : missing.length > 0 ? 'Сначала заполните недостающие данные' : undefined} onClick={() => tools.files.generate.mutate({ id: contract.id, facsimile: stamped })}>{tools.files.generate.isPending ? <LoaderCircle className="animate-spin" /> : <FileText />}{versions.length ? 'Сформировать новую версию' : 'Сформировать договор'}{stamped ? ' с подписью и печатью' : ''}</Button></>}
       </div>
     </header>
-    <div className="tabs-bar scroll" role="tablist" aria-label={tender ? 'Разделы контракта' : 'Разделы договора'}>{tabs.filter(([key]) => tender || (key !== 'purchase' && key !== 'services')).map(([key, label]) => <Button key={key} type="button" role="tab" aria-selected={tab === key} variant="ghost" className={tab === key ? 'selected' : ''} onClick={() => setTab(key)}>{tender && key === 'contract' ? 'Основные сведения' : label}{count[key] > 0 && <b>{count[key]}</b>}</Button>)}</div>
+    <div className="tabs-bar scroll" role="tablist" aria-label={tender ? 'Разделы контракта' : 'Разделы договора'}>{tabs.filter(([key]) => tender || (key !== 'purchase' && key !== 'services' && key !== 'requests')).map(([key, label]) => <Button key={key} type="button" role="tab" aria-selected={tab === key} variant="ghost" className={tab === key ? 'selected' : ''} onClick={() => setTab(key)}>{tender && key === 'contract' ? 'Основные сведения' : label}{count[key] > 0 && <b>{count[key]}</b>}</Button>)}</div>
     {tab === 'contract' && <div className="document-card-body">
       <aside className="contract-side document-card-details" aria-label={tender ? 'Сведения о контракте' : 'Сведения о договоре'}>
         {!tender && (missing.length > 0 ? <div className="missing-list" role="alert"><CircleAlert />{missingMessage(missing, 'договор')}</div> : template ? <div className="ready-note"><CircleCheck />Данных карточки достаточно, договор можно формировать.</div> : <div className="missing-list" role="alert"><CircleAlert />Шаблон не выбран: файл Word сформировать нельзя.</div>)}
@@ -286,5 +288,86 @@ export function ContractCard({ id, onClose, open }: { id: string; onClose: () =>
       </section>
     </div>}
     {tab === 'addenda' && <div className="contract-scroll"><Addenda data={data} contract={contract} tools={tools} allowed={allowed} access={access} /></div>}
+    {tab === 'requests' && !tender && <div className="contract-scroll"><Requests data={data} contract={contract} tools={tools} access={access} /></div>}
   </DialogContent></Dialog>;
+}
+
+/** Заявки на обучение по договору: список, остаток по позициям и создание черновика. */
+function Requests({ data, contract, tools, access }: { data: CrmData; contract: Document; tools: Tools; access: ContractAccess }) {
+  const { refresh } = useCrm();
+  const getPositions = useServerFn(getContractPositions);
+  const submit = useServerFn(submitTrainingRequest);
+  const cancel = useServerFn(cancelTrainingRequest);
+  const remove = useServerFn(deleteTrainingRequest);
+  const positions = useQuery({ queryKey: ['contract-positions', contract.id], queryFn: () => getPositions({ data: { document_id: contract.id } }), enabled: !contract.demo });
+  const [form, setForm] = useState<{ request?: Request } | null>(null);
+  const requests = (data.requests ?? []).filter(request => request.document_id === contract.id);
+  const services = (data.requestServices ?? []).filter(service => requests.some(request => request.id === service.request_id));
+  const reserved = reservedByPosition(requests, services);
+  const framework = contract.contract_type === frameworkType;
+  const canCreate = access.edit && contract.status === 'Подписан' && !contract.demo;
+  const fail = (error: Error) => toast.error(friendlyError(error), { duration: 9000 });
+  const act = useMutation({ mutationFn: (input: { kind: 'submit' | 'cancel' | 'delete'; id: string }) => input.kind === 'submit' ? submit({ data: { id: input.id } }) : input.kind === 'cancel' ? cancel({ data: { id: input.id } }) : remove({ data: { id: input.id } }), onSuccess: (_r, input) => { refresh(); toast.success(input.kind === 'submit' ? 'Заявка отправлена' : input.kind === 'cancel' ? 'Заявка отменена' : 'Черновик удалён'); }, onError: fail });
+  const rows = positions.data ?? [];
+  return <div className="contract-addenda-list">
+    <div className="contract-block-head"><h3>Заявки на обучение</h3>{canCreate && <Button size="sm" onClick={() => setForm({})}><Plus />Новая заявка</Button>}</div>
+    {!canCreate && <p className="form-notice">{contract.status !== 'Подписан' ? 'Заявки создаются только по договору в статусе «Подписан».' : 'Заявки ведёт ответственный менеджер или руководитель.'}</p>}
+    {rows.length > 0 && <div className="table-wrap"><table className="crm-table"><thead><tr><th>Позиция</th><th>Ед. изм.</th><th>По договору</th><th>Зарезервировано</th><th>Остаток</th></tr></thead><tbody>{rows.map(row => { const left = positionRemainder(Number(row.quantity), reserved.get(row.item_id) ?? 0, framework); return <tr key={row.item_id}><td>{row.name}</td><td>{row.unit}</td><td>{row.quantity}</td><td>{reserved.get(row.item_id) ?? 0}</td><td>{left === null ? 'без ограничений' : left}</td></tr>; })}</tbody></table></div>}
+    {form && <RequestForm data={data} contract={contract} request={form.request} positions={rows} onClose={() => setForm(null)} />}
+    {requests.length === 0 && <p className="form-notice">Заявок по этому договору пока нет.</p>}
+    {requests.map(request => {
+      const scans = data.contractFiles.filter(file => file.request_id === request.id);
+      const requestServices = services.filter(service => service.request_id === request.id);
+      const draft = request.status === 'draft';
+      return <section className="contract-addendum" key={request.id}>
+        <div className="contract-block-head"><h3>{request.program_name} · {request.learners_count} чел.</h3><span className="status-badge">{requestStatusLabel(request.status)}</span></div>
+        <p className="form-notice">Сумма: {money(Number(request.amount))}{request.desired_start ? ` · желаемое начало ${fullDate(request.desired_start)}` : ''}{request.status === 'registered' ? ` · рег. № ${request.reg_number} от ${request.reg_year} (${fullDate(request.registered_at ?? '')})` : ''}</p>
+        {requestServices.length > 0 && <div className="table-wrap"><table className="crm-table"><thead><tr><th>Услуга</th><th>Кол-во</th><th>Цена</th><th>Сумма</th></tr></thead><tbody>{requestServices.map(service => <tr key={service.id}><td>{service.name}</td><td>{service.quantity}</td><td>{money(Number(service.unit_price))}</td><td>{money(Number(service.unit_price) * service.quantity)}</td></tr>)}</tbody></table></div>}
+        {request.comment && <p className="license-comment">{request.comment}</p>}
+        <FileRows files={scans} tools={tools} canDelete={() => access.files} />
+        {access.edit && !request.demo && <div className="contract-actions">
+          {draft && <Button size="sm" variant="outline" onClick={() => setForm({ request })}><Pencil />Изменить</Button>}
+          {access.files && <UploadButton label="Скан заявки" disabled={tools.busy} onPick={file => tools.send.mutate({ documentId: contract.id, requestId: request.id, kind: 'scan', file })} />}
+          {draft && <Button size="sm" disabled={tools.busy || act.isPending || scans.length === 0} title={scans.length === 0 ? 'Сначала прикрепите скан заявки' : undefined} onClick={() => act.mutate({ kind: 'submit', id: request.id })}><Send />Отправить</Button>}
+          {request.status !== 'cancelled' && <Button size="sm" variant="outline" disabled={act.isPending} onClick={() => { if (window.confirm('Отменить заявку? Зарезервированное количество освободится.')) act.mutate({ kind: 'cancel', id: request.id }); }}>Отменить</Button>}
+          {draft && <Button size="sm" variant="ghost" disabled={act.isPending} onClick={() => { if (window.confirm('Удалить черновик заявки?')) act.mutate({ kind: 'delete', id: request.id }); }}><Trash2 />Удалить</Button>}
+        </div>}
+      </section>;
+    })}
+  </div>;
+}
+
+/** Форма черновика заявки: программа и услуги выбираются из позиций договора, цены подставляет база. */
+function RequestForm({ data, contract, request, positions, onClose }: { data: CrmData; contract: Document; request?: Request | undefined; positions: readonly { item_id: string; name: string; unit: string; price: number; quantity: number }[]; onClose: () => void }) {
+  const { refresh } = useCrm();
+  const save = useServerFn(saveTrainingRequest);
+  const programs = positions.filter(row => row.unit === 'Человек');
+  const extras = positions.filter(row => row.unit !== 'Человек');
+  const [itemId, setItemId] = useState(request?.item_id ?? programs[0]?.item_id ?? '');
+  const [learners, setLearners] = useState(request?.learners_count ?? 1);
+  const [start, setStart] = useState(request?.desired_start ?? '');
+  const [comment, setComment] = useState(request?.comment ?? '');
+  const [invoiceId, setInvoiceId] = useState(request?.invoice_id ?? '');
+  const [quantities, setQuantities] = useState<Record<string, number>>(() => Object.fromEntries((data.requestServices ?? []).filter(service => service.request_id === request?.id).map(service => [service.item_id, service.quantity])));
+  const program = programs.find(row => row.item_id === itemId);
+  const chosen = extras.filter(row => (quantities[row.item_id] ?? 0) > 0).map(row => ({ unit_price: Number(row.price), quantity: quantities[row.item_id] ?? 0 }));
+  const preview = requestPreviewAmount(learners, Number(program?.price ?? 0), chosen);
+  const mutation = useMutation({
+    mutationFn: () => save({ data: { id: request?.id, document_id: contract.id, item_id: itemId, learners_count: learners, desired_start: start || null, comment, invoice_id: invoiceId || null, services: Object.entries(quantities).filter(([, quantity]) => quantity > 0).map(([item_id, quantity]) => ({ item_id, quantity })) } }),
+    onSuccess: () => { refresh(); toast.success(request ? 'Заявка обновлена' : 'Черновик заявки создан'); onClose(); },
+    onError: error => toast.error(friendlyError(error), { duration: 9000 }),
+  });
+  const submit = (event: FormEvent) => { event.preventDefault(); if (!itemId) { toast.error('Выберите программу обучения'); return; } mutation.mutate(); };
+  return <form className="contract-inline" onSubmit={submit}>
+    <div className="form-grid">
+      <label className="form-field full">Программа обучения *<select className="field-input" value={itemId} onChange={event => setItemId(event.target.value)} required>{programs.length === 0 && <option value="">В договоре нет позиций с единицей «Человек»</option>}{programs.map(row => <option key={row.item_id} value={row.item_id}>{row.name} · {money(Number(row.price))}</option>)}</select></label>
+      <label className="form-field">Количество слушателей *<input className="field-input" type="number" min={1} max={100000} value={learners} onChange={event => setLearners(Math.max(1, Number(event.target.value) || 1))} required /></label>
+      <label className="form-field">Желаемое начало<DateField value={start} onChange={setStart} /></label>
+      <label className="form-field">Счёт<select className="field-input" value={invoiceId} onChange={event => setInvoiceId(event.target.value)}><option value="">Без счёта</option>{data.invoices.filter(invoice => invoice.document_id === contract.id).map(invoice => <option key={invoice.id} value={invoice.id}>№ {invoice.number} от {fullDate(invoice.date)}</option>)}</select></label>
+      <label className="form-field full">Комментарий<textarea className="field-input" rows={2} maxLength={3000} value={comment} onChange={event => setComment(event.target.value)} /></label>
+    </div>
+    {extras.length > 0 && <div className="table-wrap"><table className="crm-table"><thead><tr><th>Услуга</th><th>Кол-во</th><th>Цена</th></tr></thead><tbody>{extras.map(row => <tr key={row.item_id}><td><label className="flex items-center gap-2"><input type="checkbox" checked={(quantities[row.item_id] ?? 0) > 0} onChange={event => setQuantities(current => { const next = { ...current }; if (event.target.checked) next[row.item_id] = current[row.item_id] ?? 1; else delete next[row.item_id]; return next; })} />{row.name}</label></td><td><input className="field-input" type="number" min={1} max={100000} disabled={(quantities[row.item_id] ?? 0) === 0} value={quantities[row.item_id] ?? 0} onChange={event => setQuantities(current => ({ ...current, [row.item_id]: Math.max(1, Number(event.target.value) || 1) }))} /></td><td>{money(Number(row.price))}</td></tr>)}</tbody></table></div>}
+    <p className="form-notice">Предварительная сумма: {money(preview)}. Названия, цены и итоговую сумму сохраняет база из позиций договора.</p>
+    <div className="form-footer"><Button type="button" variant="outline" size="sm" onClick={onClose}>Отмена</Button><Button type="submit" size="sm" disabled={mutation.isPending || !itemId}>{mutation.isPending && <LoaderCircle className="animate-spin" />}{request ? 'Сохранить' : 'Создать черновик'}</Button></div>
+  </form>;
 }

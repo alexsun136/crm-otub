@@ -1,4 +1,5 @@
 import type { Database } from '@/integrations/supabase/types';
+import type { Request, RequestService } from './requests';
 type Tables = Database['public']['Tables'];
 export type Client = Tables['clients']['Row'];
 export type Deal = Tables['deals']['Row'];
@@ -28,4 +29,4 @@ export type OrganizationLicense = Tables['organization_licenses']['Row'];
 export type LicenseFile = Tables['organization_license_files']['Row'];
 export type Characteristic = { name: string; value: string };
 export type Overview = { active_clients: number; open_deals: number; open_amount: number; today_tasks: number; overdue_tasks: number; clients_count: number; documents_count: number };
-export type CrmData = { clients: Client[]; deals: Deal[]; tasks: Task[]; documents: Document[]; employees: Employee[]; contacts: Contact[]; clientContacts: ClientContact[]; files: ClientFile[]; interactions: Interaction[]; directories: DirectoryEntry[]; serviceDirections: ServiceDirection[]; services: Service[]; templates: DocumentTemplate[]; documentFiles: DocumentFile[]; addenda: ContractAddendum[]; invoices: ContractInvoice[]; contractFiles: ContractFile[]; organization: Organization | null; organizationAccounts: OrganizationAccount[]; organizationLicenses: OrganizationLicense[]; licenseFiles: LicenseFile[]; overview: Overview; profile: Profile | null; roles: { user_id: string; role: Role; facsimile: boolean }[]; userId: string | null };
+export type CrmData = { clients: Client[]; deals: Deal[]; tasks: Task[]; documents: Document[]; employees: Employee[]; contacts: Contact[]; clientContacts: ClientContact[]; files: ClientFile[]; interactions: Interaction[]; directories: DirectoryEntry[]; serviceDirections: ServiceDirection[]; services: Service[]; templates: DocumentTemplate[]; documentFiles: DocumentFile[]; addenda: ContractAddendum[]; invoices: ContractInvoice[]; contractFiles: ContractFile[]; requests: Request[]; requestServices: RequestService[]; organization: Organization | null; organizationAccounts: OrganizationAccount[]; organizationLicenses: OrganizationLicense[]; licenseFiles: LicenseFile[]; overview: Overview; profile: Profile | null; roles: { user_id: string; role: Role; facsimile: boolean }[]; userId: string | null };

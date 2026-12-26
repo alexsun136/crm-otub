@@ -141,9 +141,15 @@ export async function deleteInvoice(db: Db, id: string) {
   await removeStored((files.data ?? []).filter(file => ownPath(file.document_id, file.path)).map(file => file.path));
   return removed.data;
 }
-export type ContractUpload = { documentId: string; addendumId: string | null; invoiceId: string | null; kind: ContractFileKind; file: File };
+export type ContractUpload = { documentId: string; addendumId: string | null; invoiceId: string | null; requestId?: string | null; kind: ContractFileKind; file: File };
 export async function storeContractFile(db: Db, userId: string, input: ContractUpload) {
   const doc = await contractRow(db, input.documentId); if (input.kind === 'purchase' && doc.kind !== 'Контракт') throw new Error('Файлы закупки прикрепляются только к контракту'); let addendumId = input.addendumId; let kind = input.kind;
+  // Скан заявки принадлежит заявке этого договора; загружает владелец договора или руководитель/админ.
+  if (input.requestId) {
+    const request = await db.from('requests').select('id').eq('id', input.requestId).eq('document_id', doc.id).single();
+    if (request.error) throw new Error('Заявка не найдена или у вас нет к ней доступа');
+    addendumId = null;
+  }
   // A file of an invoice follows that invoice, whatever the browser sent.
   if (input.invoiceId) { const invoice = await db.from('contract_invoices').select('addendum_id').eq('id', input.invoiceId).eq('document_id', doc.id).single(); if (invoice.error) throw new Error('Счёт не найден'); addendumId = invoice.data.addendum_id; kind = 'invoice'; }
   // Те же права, что в RLS: файл счёта добавляет бухгалтер или администратор, прочий файл — владелец договора или администратор.
@@ -156,7 +162,7 @@ export async function storeContractFile(db: Db, userId: string, input: ContractU
   const uploaded = await supabaseAdmin.storage.from(documentBucket).upload(path, input.file, { contentType: input.file.type || 'application/octet-stream' });
   if (uploaded.error) { console.error('[crm] contract file upload failed', uploaded.error.message); throw new Error('Не удалось загрузить файл. Повторите попытку.'); }
   // The row is written by the server only (no insert right for employees): its path is later trusted for signing and removal.
-  const saved = await supabaseAdmin.from('contract_files').insert({ document_id: doc.id, addendum_id: addendumId, invoice_id: input.invoiceId, kind, name: input.file.name.trim().slice(0, 250) || 'Файл', path, size: input.file.size, mime: input.file.type, uploaded_by: userId, uploaded_by_name: await employeeName(db, userId) }).select('id').single();
+  const saved = await supabaseAdmin.from('contract_files').insert({ document_id: doc.id, addendum_id: addendumId, invoice_id: input.invoiceId, request_id: input.requestId ?? null, kind, name: input.file.name.trim().slice(0, 250) || 'Файл', path, size: input.file.size, mime: input.file.type, uploaded_by: userId, uploaded_by_name: await employeeName(db, userId) }).select('id').single();
   if (saved.error) { await removeStored([path]); fail(saved.error, 'contract file save'); }
   return saved.data;
 }

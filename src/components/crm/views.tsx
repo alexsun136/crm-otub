@@ -16,6 +16,7 @@ import { DirectorySettings } from './directories';
 import { ClientCard } from './client-card';
 import { ContractCard } from './contract-card';
 import { ProposalCard } from './proposal-card';
+import { RequestsWindow } from './requests-window';
 import { ServiceSettings } from './services';
 import { OrganizationSettings } from './organization';
 import { TemplateSettings } from './templates';
@@ -28,13 +29,13 @@ export function Status({ value }: { value: string }) { const tone=['Новый',
 function Empty({ title='Записей пока нет', text='Нет данных по выбранным условиям.' }: { title?: string; text?: string }) { return <div className="empty-state"><FileText size={27}/><strong>{title}</strong><p>{text}</p></div>; }
 function PageHeading({ title, subtitle, children }: { title: string; subtitle: string; children?: ReactNode }) { return <div className="page-heading"><div><h1>{title}</h1><p>{subtitle}</p></div><div className="heading-actions">{children}</div></div>; }
 function Initials({ name }: { name: string }) { return <span className="mini-avatar">{name.split(' ').map(s=>s[0]).slice(0,2).join('')}</span>; }
-export type Section = 'home' | 'clients' | 'training' | 'safety' | 'pipeline' | 'tasks' | 'employees' | 'settings';
+export type Section = 'home' | 'clients' | 'training' | 'safety' | 'pipeline' | 'tasks' | 'employees' | 'settings' | 'requests';
 export function CrmView({ section, clientId }: { section: Section; clientId?: string }) {
   const { data, loading, error, refresh } = useCrm(); const [form,setForm]=useState<FormState|null>(null); const [preview,setPreview]=useState<Document|null>(null);
   if(loading) return <div className="loading-view"><LoaderCircle size={24}/>Загрузка рабочего пространства…</div>;
   if(error || !data) return <div className="empty-state"><AlertCircle/><strong>Не удалось загрузить данные</strong><p>{error}</p><Button className="mt-5" onClick={refresh}>Повторить</Button></div>;
   const open=(state: FormState)=>setForm(state);
-  return <>{clientId ? <ClientCard data={data} id={clientId} open={open} preview={setPreview}/> : section==='home' ? <Dashboard data={data} open={open}/> : section==='clients' ? <Clients data={data} open={open}/> : section==='training'||section==='safety' ? <Documents data={data} domain={section==='training'?'training':'safety'} open={open} preview={setPreview}/> : section==='pipeline' ? <Pipeline data={data} open={open}/> : section==='tasks' ? <Tasks data={data} open={open}/> : section==='employees' ? <Employees data={data}/> : <Settings data={data}/>}<RecordDialog form={form} onClose={()=>setForm(null)}/>{preview&&(preview.kind==='Договор'||preview.kind==='Контракт')&&!preview.demo?<ContractCard id={preview.id} onClose={()=>setPreview(null)} open={open}/>:preview&&preview.kind==='Предложение'&&!preview.demo?<ProposalCard id={preview.id} onClose={()=>setPreview(null)} open={open}/>:<DocumentPreview document={preview} onClose={()=>setPreview(null)}/>}</>;
+  return <>{clientId ? <ClientCard data={data} id={clientId} open={open} preview={setPreview}/> : section==='home' ? <Dashboard data={data} open={open}/> : section==='clients' ? <Clients data={data} open={open}/> : section==='training'||section==='safety' ? <Documents data={data} domain={section==='training'?'training':'safety'} open={open} preview={setPreview}/> : section==='pipeline' ? <Pipeline data={data} open={open}/> : section==='tasks' ? <Tasks data={data} open={open}/> : section==='employees' ? <Employees data={data}/> : section==='requests' ? <RequestsWindow/> : <Settings data={data}/>}<RecordDialog form={form} onClose={()=>setForm(null)}/>{preview&&(preview.kind==='Договор'||preview.kind==='Контракт')&&!preview.demo?<ContractCard id={preview.id} onClose={()=>setPreview(null)} open={open}/>:preview&&preview.kind==='Предложение'&&!preview.demo?<ProposalCard id={preview.id} onClose={()=>setPreview(null)} open={open}/>:<DocumentPreview document={preview} onClose={()=>setPreview(null)}/>}</>;
 }
 function Dashboard({ data, open }: { data: CrmData; open: (s: FormState)=>void }) {
   const { user }=useCrmAuth(); const change=useStateChange(); const stats=data.overview; const today=todayDate(); const completed=directoryValueByBehavior(data.directories,'task_status','completed','Выполнена'); const upcoming=data.tasks.filter(t=>t.status!==completed && t.due_date>=today).slice(0,4);

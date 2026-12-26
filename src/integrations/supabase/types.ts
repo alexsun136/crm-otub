@@ -437,6 +437,7 @@ export type Database = {
           document_id: string
           id: string
           invoice_id: string | null
+          request_id: string | null
           kind: string
           mime: string
           name: string
@@ -452,6 +453,7 @@ export type Database = {
           document_id: string
           id?: string
           invoice_id?: string | null
+          request_id?: string | null
           kind?: string
           mime?: string
           name: string
@@ -466,6 +468,7 @@ export type Database = {
           document_id?: string
           id?: string
           invoice_id?: string | null
+          request_id?: string | null
           kind?: string
           mime?: string
           name?: string
@@ -497,6 +500,98 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      requests: {
+        Row: {
+          amount: number
+          comment: string
+          created_at: string
+          created_by: string | null
+          demo: boolean
+          desired_start: string | null
+          document_id: string
+          id: string
+          invoice_id: string | null
+          item_id: string
+          learners_count: number
+          program_name: string
+          reg_number: string
+          reg_year: number | null
+          registered_at: string | null
+          status: string
+          unit_price: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount?: number
+          comment?: string
+          created_at?: string
+          created_by?: string | null
+          demo?: boolean
+          desired_start?: string | null
+          document_id: string
+          id?: string
+          invoice_id?: string | null
+          item_id: string
+          learners_count?: number
+          program_name?: string
+          reg_number?: string
+          reg_year?: number | null
+          registered_at?: string | null
+          status?: string
+          unit_price?: number
+          updated_at?: string
+        }
+        Update: {
+          amount?: number
+          comment?: string
+          created_at?: string
+          created_by?: string | null
+          demo?: boolean
+          desired_start?: string | null
+          document_id?: string
+          id?: string
+          invoice_id?: string | null
+          item_id?: string
+          learners_count?: number
+          program_name?: string
+          reg_number?: string
+          reg_year?: number | null
+          registered_at?: string | null
+          status?: string
+          unit_price?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      request_services: {
+        Row: {
+          id: string
+          item_id: string
+          name: string
+          quantity: number
+          request_id: string
+          unit_price: number
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          item_id: string
+          name?: string
+          quantity?: number
+          request_id: string
+          unit_price?: number
+        }
+        Update: {
+          id?: string
+          item_id?: string
+          name?: string
+          quantity?: number
+          request_id?: string
+          unit_price?: number
+        }
+        Relationships: []
       }
       contract_invoices: {
         Row: {
@@ -1489,6 +1584,27 @@ export type Database = {
       crm_format_phone: { Args: { _p: string }; Returns: string }
       crm_is_active: { Args: Record<PropertyKey, never>; Returns: boolean }
       crm_overview: { Args: Record<PropertyKey, never>; Returns: Json }
+      methodist_requests: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          id: string
+          company: string
+          program_name: string
+          learners_count: number
+          status: string
+          scan_name: string | null
+          scan_file_id: string | null
+        }[]
+      }
+      register_request: {
+        Args: { p_id: string; p_reg_number: string; p_reg_year: number }
+        Returns: {
+          id: string
+          status: string
+          reg_number: string
+          reg_year: number
+        }[]
+      }
       contract_positions: {
         Args: { p_document_id: string }
         Returns: {
