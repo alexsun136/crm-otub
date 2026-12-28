@@ -1,7 +1,8 @@
 -- ============================================================
 --  CRM Otub — полная схема базы для нового проекта Supabase
---  Сгенерировано из drizzle/migrations/*.sql (33 миграции, по порядку)
---  Плюс migrations/2026-12-25: вид документооборота и карточка сотрудника
+--  База (0000–0032) + все миграции deploy/migrations/ по 2026-12-28 включительно
+--  (вид документооборота, карточка сотрудника, роли бухгалтера/методиста,
+--   права договоров, позиции и соглашения, заявки на обучение и их защита)
 --  Запускать в Supabase → SQL Editor → New query → Run
 --  Всё выполняется в одной транзакции: при ошибке ничего не применится.
 -- ============================================================
@@ -9,7 +10,7 @@
 begin;
 
 -- ─────────────── 0000_crm_workspace.sql ───────────────
-CREATE TYPE public.app_role AS ENUM ('admin','leader','manager');
+CREATE TYPE public.app_role AS ENUM ('admin','leader','manager','accountant','methodist');
 CREATE TABLE public.profiles (id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE, display_name text NOT NULL DEFAULT 'Сотрудник', avatar_url text NOT NULL DEFAULT '', phone text NOT NULL DEFAULT '', preferences jsonb NOT NULL DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT now());
 GRANT SELECT, UPDATE ON public.profiles TO authenticated; GRANT ALL ON public.profiles TO service_role;
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
@@ -1719,8 +1720,7 @@ select column_name, data_type, column_default
 --  Запускать в Supabase → SQL Editor → Run.
 -- ============================================================
 
-alter type public.app_role add value if not exists 'accountant';
-alter type public.app_role add value if not exists 'methodist';
+-- Роли accountant и methodist уже в CREATE TYPE public.app_role выше.
 
 alter table public.employees
   add column if not exists birth_date date,
@@ -1736,8 +1736,7 @@ alter table public.employees
     birth_date is null or hired_at is null or birth_date <= hired_at
   );
 
--- Проверка результата. Значения enum читаем из каталога: использовать новые метки
--- в той же транзакции, где они добавлены, PostgreSQL не разрешает.
+-- Проверка результата: значения enum читаем из каталога.
 select e.enumlabel as role
   from pg_enum e join pg_type t on t.oid = e.enumtypid
  where t.typname = 'app_role'
@@ -1747,6 +1746,1011 @@ select column_name, data_type
  where table_schema = 'public' and table_name = 'employees'
    and column_name in ('birth_date', 'hired_at', 'extension')
  order by column_name;
+
+-- ─────────────── 2026-12-26_contract_access_roles.sql ───────────────
+-- ============================================================
+--  Права доступа (RLS): бухгалтерия договора, файлы, допсоглашения.
+--  Роли: admin, leader, manager, accountant, methodist.
+--  Свой договор — documents.owner_id = auth.uid().
+--
+--  Что меняется:
+--   * documents, clients — бухгалтер получает чтение ВСЕХ записей
+--     (только чтение; создание/правка/удаление остаются у владельца
+--     и руководителя/администратора, как раньше).
+--   * contract_invoices — читает менеджер своего договора, бухгалтер,
+--     руководитель, администратор; создаёт, меняет и удаляет только
+--     бухгалтер и администратор.
+--   * contract_files — читает менеджер своего договора, бухгалтер,
+--     руководитель, администратор; файлы кроме счетов добавляет/меняет/
+--     удаляет владелец договора, руководитель и администратор; файлы счёта
+--     (invoice_id не пуст) — только бухгалтер и администратор.
+--     INSERT/UPDATE у authenticated отозваны миграцией 0024: записи
+--     создаёт сервер сервисной ролью, те же проверки добавлены в код.
+--   * contract_addenda — читает менеджер своего договора, бухгалтер,
+--     руководитель, администратор; меняет владелец, руководитель, админ;
+--     бухгалтер только читает.
+--   * document_files — читает владелец договора, бухгалтер, руководитель,
+--     администратор (сформированные Word-файлы).
+--
+--  Что НЕ меняется:
+--   * ограничивающие политики *_active_staff (доступ только активным
+--     сотрудникам) — не трогаем;
+--   * демо-записи: как и раньше, только чтение, детей у демо-договоров нет;
+--   * методист работает как менеджер со своими записями;
+--   * бакет crm-documents остаётся без политик storage (только сервисная
+--     роль), проверки прав добавлены в серверные функции.
+--
+--  Запускать в Supabase → SQL Editor → Run. Один раз, целиком.
+-- ============================================================
+
+
+-- 1. Бухгалтер читает все документы и контрагентов. Демо — как раньше.
+DROP POLICY IF EXISTS documents_read ON public.documents;
+CREATE POLICY documents_read ON public.documents FOR SELECT TO authenticated
+USING (
+  demo
+  OR owner_id = (SELECT auth.uid())
+  OR (SELECT public.is_supervisor())
+  OR (SELECT public.has_role((SELECT auth.uid()), 'accountant'::public.app_role))
+);
+
+DROP POLICY IF EXISTS clients_read ON public.clients;
+CREATE POLICY clients_read ON public.clients FOR SELECT TO authenticated
+USING (
+  demo
+  OR owner_id = (SELECT auth.uid())
+  OR (SELECT public.is_supervisor())
+  OR (SELECT public.has_role((SELECT auth.uid()), 'accountant'::public.app_role))
+);
+
+-- 2. Счета. Чтение следует видимости договора (подзапрос идёт под RLS
+--    documents: владелец, бухгалтер, руководитель, администратор).
+--    Запись — только бухгалтер и администратор.
+DROP POLICY IF EXISTS contract_invoices_access ON public.contract_invoices;
+
+CREATE POLICY contract_invoices_read ON public.contract_invoices FOR SELECT TO authenticated
+USING (document_id IN (SELECT id FROM public.documents WHERE NOT demo));
+
+CREATE POLICY contract_invoices_insert ON public.contract_invoices FOR INSERT TO authenticated
+WITH CHECK (
+  document_id IN (SELECT id FROM public.documents WHERE NOT demo)
+  AND (SELECT public.has_role((SELECT auth.uid()), 'accountant'::public.app_role) OR public.has_role((SELECT auth.uid()), 'admin'::public.app_role))
+);
+
+CREATE POLICY contract_invoices_update ON public.contract_invoices FOR UPDATE TO authenticated
+USING (
+  document_id IN (SELECT id FROM public.documents WHERE NOT demo)
+  AND (SELECT public.has_role((SELECT auth.uid()), 'accountant'::public.app_role) OR public.has_role((SELECT auth.uid()), 'admin'::public.app_role))
+)
+WITH CHECK (
+  document_id IN (SELECT id FROM public.documents WHERE NOT demo)
+  AND (SELECT public.has_role((SELECT auth.uid()), 'accountant'::public.app_role) OR public.has_role((SELECT auth.uid()), 'admin'::public.app_role))
+);
+
+CREATE POLICY contract_invoices_delete ON public.contract_invoices FOR DELETE TO authenticated
+USING (
+  document_id IN (SELECT id FROM public.documents WHERE NOT demo)
+  AND (SELECT public.has_role((SELECT auth.uid()), 'accountant'::public.app_role) OR public.has_role((SELECT auth.uid()), 'admin'::public.app_role))
+);
+
+-- 3. Допсоглашения. Чтение — по видимости договора; запись — владелец
+--    договора, руководитель и администратор (бухгалтер только читает).
+DROP POLICY IF EXISTS contract_addenda_access ON public.contract_addenda;
+
+CREATE POLICY contract_addenda_read ON public.contract_addenda FOR SELECT TO authenticated
+USING (document_id IN (SELECT id FROM public.documents WHERE NOT demo));
+
+CREATE POLICY contract_addenda_insert ON public.contract_addenda FOR INSERT TO authenticated
+WITH CHECK (
+  EXISTS (SELECT 1 FROM public.documents d WHERE d.id = document_id AND NOT d.demo AND (d.owner_id = (SELECT auth.uid()) OR (SELECT public.is_supervisor())))
+);
+
+CREATE POLICY contract_addenda_update ON public.contract_addenda FOR UPDATE TO authenticated
+USING (
+  EXISTS (SELECT 1 FROM public.documents d WHERE d.id = document_id AND NOT d.demo AND (d.owner_id = (SELECT auth.uid()) OR (SELECT public.is_supervisor())))
+)
+WITH CHECK (
+  EXISTS (SELECT 1 FROM public.documents d WHERE d.id = document_id AND NOT d.demo AND (d.owner_id = (SELECT auth.uid()) OR (SELECT public.is_supervisor())))
+);
+
+CREATE POLICY contract_addenda_delete ON public.contract_addenda FOR DELETE TO authenticated
+USING (
+  EXISTS (SELECT 1 FROM public.documents d WHERE d.id = document_id AND NOT d.demo AND (d.owner_id = (SELECT auth.uid()) OR (SELECT public.is_supervisor())))
+);
+
+-- 4. Файлы договора. Чтение — по видимости договора. Запись/удаление:
+--    файл счёта (invoice_id не пуст либо kind='invoice') — бухгалтер и
+--    администратор; прочий файл — владелец договора, руководитель и администратор.
+--    INSERT/UPDATE отозваны у authenticated (0024): политики держим
+--    согласованными с серверными проверками на случай будущих грантов.
+DROP POLICY IF EXISTS contract_files_access ON public.contract_files;
+
+CREATE POLICY contract_files_read ON public.contract_files FOR SELECT TO authenticated
+USING (document_id IN (SELECT id FROM public.documents WHERE NOT demo));
+
+CREATE POLICY contract_files_insert ON public.contract_files FOR INSERT TO authenticated
+WITH CHECK (
+  document_id IN (SELECT id FROM public.documents WHERE NOT demo)
+  AND (
+    ((invoice_id IS NOT NULL OR kind = 'invoice') AND (SELECT public.has_role((SELECT auth.uid()), 'accountant'::public.app_role) OR public.has_role((SELECT auth.uid()), 'admin'::public.app_role)))
+    OR (invoice_id IS NULL AND kind <> 'invoice' AND (EXISTS (SELECT 1 FROM public.documents d WHERE d.id = document_id AND d.owner_id = (SELECT auth.uid())) OR (SELECT public.is_supervisor())))
+  )
+);
+
+CREATE POLICY contract_files_update ON public.contract_files FOR UPDATE TO authenticated
+USING (
+  document_id IN (SELECT id FROM public.documents WHERE NOT demo)
+  AND (
+    ((invoice_id IS NOT NULL OR kind = 'invoice') AND (SELECT public.has_role((SELECT auth.uid()), 'accountant'::public.app_role) OR public.has_role((SELECT auth.uid()), 'admin'::public.app_role)))
+    OR (invoice_id IS NULL AND kind <> 'invoice' AND (EXISTS (SELECT 1 FROM public.documents d WHERE d.id = document_id AND d.owner_id = (SELECT auth.uid())) OR (SELECT public.is_supervisor())))
+  )
+)
+WITH CHECK (
+  document_id IN (SELECT id FROM public.documents WHERE NOT demo)
+  AND (
+    ((invoice_id IS NOT NULL OR kind = 'invoice') AND (SELECT public.has_role((SELECT auth.uid()), 'accountant'::public.app_role) OR public.has_role((SELECT auth.uid()), 'admin'::public.app_role)))
+    OR (invoice_id IS NULL AND kind <> 'invoice' AND (EXISTS (SELECT 1 FROM public.documents d WHERE d.id = document_id AND d.owner_id = (SELECT auth.uid())) OR (SELECT public.is_supervisor())))
+  )
+);
+
+CREATE POLICY contract_files_delete ON public.contract_files FOR DELETE TO authenticated
+USING (
+  document_id IN (SELECT id FROM public.documents WHERE NOT demo)
+  AND (
+    ((invoice_id IS NOT NULL OR kind = 'invoice') AND (SELECT public.has_role((SELECT auth.uid()), 'accountant'::public.app_role) OR public.has_role((SELECT auth.uid()), 'admin'::public.app_role)))
+    OR (invoice_id IS NULL AND kind <> 'invoice' AND (EXISTS (SELECT 1 FROM public.documents d WHERE d.id = document_id AND d.owner_id = (SELECT auth.uid())) OR (SELECT public.is_supervisor())))
+  )
+);
+
+-- 5. Сформированные Word-файлы: владелец договора, бухгалтер, руководитель,
+--    администратор. Демо-документы исключены, как и раньше.
+DROP POLICY IF EXISTS document_files_read ON public.document_files;
+CREATE POLICY document_files_read ON public.document_files FOR SELECT TO authenticated
+USING (
+  EXISTS (
+    SELECT 1 FROM public.documents d
+    WHERE d.id = document_id AND NOT d.demo
+      AND (d.owner_id = (SELECT auth.uid()) OR (SELECT public.is_supervisor()) OR (SELECT public.has_role((SELECT auth.uid()), 'accountant'::public.app_role)))
+  )
+);
+
+
+-- Проверка результата: политики шести таблиц. Ограничивающие
+-- *_active_staff должны остаться на месте (по одной на таблицу).
+SELECT tablename, policyname, cmd, permissive
+FROM pg_policies
+WHERE schemaname = 'public'
+  AND tablename IN ('documents', 'clients', 'contract_invoices', 'contract_files', 'contract_addenda', 'document_files')
+ORDER BY tablename, policyname;
+
+
+-- ─────────────── 2026-12-26_contract_positions.sql ───────────────
+-- Позиции договора для будущих заявок.
+-- 1) documents.payment_mode (режим оплаты) + обязательность перед «Подписан».
+-- 2) Постоянный item_id в позициях documents.items (backfill существующих).
+-- 3) contract_addenda.items (позиции соглашения) + signed_at (подписание).
+-- 4) Подписанное соглашение неизменно (RLS + триггер), учитывается в позициях.
+-- 5) Функция contract_positions(document_id): позиции договора с учётом
+--    подписанных соглашений по порядку; права наследуются через RLS.
+-- Применять к боевой БД вручную. Идемпотентно (IF NOT EXISTS / DROP IF EXISTS).
+
+
+-- ---------------------------------------------------------------------------
+-- 1. Режим оплаты договора.
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.documents ADD COLUMN IF NOT EXISTS payment_mode text;
+ALTER TABLE public.documents DROP CONSTRAINT IF EXISTS documents_payment_mode_check;
+ALTER TABLE public.documents ADD CONSTRAINT documents_payment_mode_check
+  CHECK (payment_mode IS NULL OR payment_mode IN
+    ('prepay', 'postpay_request', 'postpay_month', 'postpay_quarter'));
+
+-- Существующие договоры и контракты получают prepay (текущий дефолт оплаты).
+-- КП режим не нужен — остаётся NULL. Новые договоры создаются с NULL и
+-- обязаны указать режим до перехода в «Подписан».
+UPDATE public.documents SET payment_mode = 'prepay'
+  WHERE kind IN ('Договор', 'Контракт') AND payment_mode IS NULL;
+
+CREATE OR REPLACE FUNCTION public.crm_document_payment_mode() RETURNS trigger
+LANGUAGE plpgsql SET search_path TO 'public' AS $function$
+BEGIN
+  IF NEW.demo THEN RETURN NEW; END IF;
+  -- Режим обязателен для подписанного договора; снять его у подписанного нельзя.
+  IF NEW.kind = 'Договор' AND NEW.status = 'Подписан' AND NEW.payment_mode IS NULL THEN
+    RAISE EXCEPTION 'Укажите режим оплаты перед подписанием договора';
+  END IF;
+  RETURN NEW;
+END $function$;
+
+DROP TRIGGER IF EXISTS document_payment_mode ON public.documents;
+CREATE TRIGGER document_payment_mode BEFORE INSERT OR UPDATE ON public.documents
+  FOR EACH ROW EXECUTE FUNCTION public.crm_document_payment_mode();
+
+-- ---------------------------------------------------------------------------
+-- 2. Постоянный item_id в позициях: заполняем существующие записи.
+--    Триггер document_calculate перечитает позиции и пересчитает total тем же
+--    значением; updated_at не трогаем. Порядок позиций сохраняется.
+-- ---------------------------------------------------------------------------
+UPDATE public.documents d
+SET items = sub.items
+FROM (
+  SELECT d2.id, (
+    SELECT jsonb_agg(
+      CASE WHEN elem ? 'item_id' THEN elem
+           ELSE elem || jsonb_build_object('item_id', gen_random_uuid()) END
+      ORDER BY ord
+    )
+    FROM jsonb_array_elements(d2.items) WITH ORDINALITY AS t(elem, ord)
+  ) AS items
+  FROM public.documents d2
+  WHERE jsonb_typeof(d2.items) = 'array' AND jsonb_array_length(d2.items) > 0
+) sub
+WHERE d.id = sub.id AND d.items IS DISTINCT FROM sub.items;
+
+-- ---------------------------------------------------------------------------
+-- 3. Позиции и подписание допсоглашений.
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.contract_addenda ADD COLUMN IF NOT EXISTS items jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE public.contract_addenda DROP CONSTRAINT IF EXISTS contract_addenda_items_array;
+ALTER TABLE public.contract_addenda ADD CONSTRAINT contract_addenda_items_array
+  CHECK (jsonb_typeof(items) = 'array');
+ALTER TABLE public.contract_addenda ADD COLUMN IF NOT EXISTS signed_at date;
+
+-- Структурная проверка позиций + неизменность после подписания (для всех ролей,
+-- включая service_role). Подписание — отдельное действие: null -> дата один раз.
+CREATE OR REPLACE FUNCTION public.crm_validate_addendum() RETURNS trigger
+LANGUAGE plpgsql SET search_path TO 'public' AS $function$
+DECLARE item jsonb;
+BEGIN
+  IF TG_OP = 'UPDATE' AND OLD.signed_at IS NOT NULL THEN
+    RAISE EXCEPTION 'Подписанное соглашение нельзя изменить: создайте новое';
+  END IF;
+  IF TG_OP = 'INSERT' AND NEW.signed_at IS NOT NULL THEN
+    RAISE EXCEPTION 'Соглашение подписывается отдельным действием после сохранения';
+  END IF;
+  FOR item IN SELECT * FROM jsonb_array_elements(NEW.items) LOOP
+    IF jsonb_typeof(item->'item_id') <> 'string' OR length(btrim(item->>'item_id')) = 0 THEN
+      RAISE EXCEPTION 'У каждой позиции соглашения должен быть item_id';
+    END IF;
+    IF jsonb_exists(item, 'quantity') AND (item->>'quantity')::numeric < 0 THEN
+      RAISE EXCEPTION 'Добавленное количество не может быть отрицательным';
+    END IF;
+    IF jsonb_exists(item, 'price') AND (item->>'price')::numeric < 0 THEN
+      RAISE EXCEPTION 'Цена позиции не может быть отрицательной';
+    END IF;
+  END LOOP;
+  RETURN NEW;
+END $function$;
+
+DROP TRIGGER IF EXISTS addendum_validate ON public.contract_addenda;
+CREATE TRIGGER addendum_validate BEFORE INSERT OR UPDATE ON public.contract_addenda
+  FOR EACH ROW EXECUTE FUNCTION public.crm_validate_addendum();
+
+-- ---------------------------------------------------------------------------
+-- 4. Политики соглашений: править/удалять только неподписанное; подписывать
+--    (ставить signed_at) — владелец договора, руководитель, администратор.
+--    Бухгалтер читает (contract_addenda_read без изменений). RESTRICTIVE
+--    contract_addenda_active_staff не трогаем.
+-- ---------------------------------------------------------------------------
+DROP POLICY IF EXISTS contract_addenda_insert ON public.contract_addenda;
+CREATE POLICY contract_addenda_insert ON public.contract_addenda FOR INSERT TO authenticated
+WITH CHECK (
+  signed_at IS NULL
+  AND EXISTS (SELECT 1 FROM public.documents d WHERE d.id = document_id AND NOT d.demo
+    AND (d.owner_id = (SELECT auth.uid()) OR (SELECT public.is_supervisor())))
+);
+
+DROP POLICY IF EXISTS contract_addenda_update ON public.contract_addenda;
+CREATE POLICY contract_addenda_update ON public.contract_addenda FOR UPDATE TO authenticated
+USING (
+  signed_at IS NULL
+  AND EXISTS (SELECT 1 FROM public.documents d WHERE d.id = document_id AND NOT d.demo
+    AND (d.owner_id = (SELECT auth.uid()) OR (SELECT public.is_supervisor())))
+)
+WITH CHECK (
+  EXISTS (SELECT 1 FROM public.documents d WHERE d.id = document_id AND NOT d.demo
+    AND (d.owner_id = (SELECT auth.uid()) OR (SELECT public.is_supervisor())))
+);
+
+DROP POLICY IF EXISTS contract_addenda_delete ON public.contract_addenda;
+CREATE POLICY contract_addenda_delete ON public.contract_addenda FOR DELETE TO authenticated
+USING (
+  signed_at IS NULL
+  AND EXISTS (SELECT 1 FROM public.documents d WHERE d.id = document_id AND NOT d.demo
+    AND (d.owner_id = (SELECT auth.uid()) OR (SELECT public.is_supervisor())))
+);
+
+-- ---------------------------------------------------------------------------
+-- 5. Позиции договора с учётом подписанных соглашений.
+--    SECURITY INVOKER: RLS documents/contract_addenda сама ограничивает
+--    видимость (менеджер — свои; бухгалтер/руководитель/админ — все; методист —
+--    свои). Чужой договор -> пустой набор.
+--    Количество суммируется (база + добавленное соглашениями), цена — последняя
+--    по порядку соглашений (number, date, created_at). Новая позиция соглашения
+--    получает собственный item_id и попадает в конец.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.contract_positions(p_document_id uuid)
+RETURNS TABLE (
+  item_id uuid, name text, doc text, hours numeric, quantity numeric, price numeric,
+  unit text, currency text, summa numeric,
+  direction_id uuid, direction_name text, direction_order integer,
+  service_order integer, service_id uuid,
+  added_quantity numeric, source_number integer
+)
+LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path TO 'public' AS $function$
+BEGIN
+  RETURN QUERY
+  WITH base AS (
+    SELECT (elem->>'item_id')::uuid AS item_id,
+           elem->>'name' AS name, elem->>'doc' AS doc,
+           (elem->>'hours')::numeric AS hours,
+           coalesce((elem->>'quantity')::numeric, 0) AS quantity,
+           (elem->>'price')::numeric AS price,
+           elem->>'unit' AS unit, elem->>'currency' AS currency,
+           (elem->>'direction_id')::uuid AS direction_id,
+           elem->>'direction_name' AS direction_name,
+           (elem->>'direction_order')::integer AS direction_order,
+           (elem->>'service_order')::integer AS service_order,
+           (elem->>'service_id')::uuid AS service_id,
+           0 AS ord, pos::integer AS seq, 0 AS source_number
+    FROM public.documents d,
+         jsonb_array_elements(d.items) WITH ORDINALITY AS t(elem, pos)
+    WHERE d.id = p_document_id
+  ),
+  ag AS (
+    SELECT a.id, a.number,
+           row_number() OVER (ORDER BY a.number, a.date, a.created_at) AS ord
+    FROM public.contract_addenda a
+    WHERE a.document_id = p_document_id AND a.signed_at IS NOT NULL
+  ),
+  delta AS (
+    SELECT (elem->>'item_id')::uuid AS item_id,
+           elem->>'name' AS name, elem->>'doc' AS doc,
+           (elem->>'hours')::numeric AS hours,
+           coalesce((elem->>'quantity')::numeric, 0) AS quantity,
+           (elem->>'price')::numeric AS price,
+           elem->>'unit' AS unit, elem->>'currency' AS currency,
+           (elem->>'direction_id')::uuid AS direction_id,
+           elem->>'direction_name' AS direction_name,
+           (elem->>'direction_order')::integer AS direction_order,
+           (elem->>'service_order')::integer AS service_order,
+           (elem->>'service_id')::uuid AS service_id,
+           ag.ord, 0 AS seq, ag.number AS source_number
+    FROM ag
+    JOIN public.contract_addenda a ON a.id = ag.id
+    CROSS JOIN LATERAL jsonb_array_elements(a.items) elem
+  ),
+  events AS (
+    SELECT base.item_id, base.name, base.doc, base.hours, base.quantity, base.price, base.unit, base.currency,
+           base.direction_id, base.direction_name, base.direction_order, base.service_order, base.service_id,
+           base.ord, base.seq, 0 AS added, base.source_number FROM base
+    UNION ALL
+    SELECT delta.item_id, delta.name, delta.doc, delta.hours, delta.quantity, delta.price, delta.unit, delta.currency,
+           delta.direction_id, delta.direction_name, delta.direction_order, delta.service_order, delta.service_id,
+           delta.ord, delta.seq, delta.quantity AS added, delta.source_number FROM delta
+  ),
+  agg AS (
+    SELECT events.item_id,
+      sum(events.quantity) AS quantity,
+      sum(events.added) AS added_quantity,
+      (array_agg(events.price ORDER BY events.ord DESC) FILTER (WHERE events.price IS NOT NULL))[1] AS price,
+      (array_agg(events.name ORDER BY events.ord DESC) FILTER (WHERE events.name IS NOT NULL))[1] AS name,
+      (array_agg(events.doc ORDER BY events.ord DESC) FILTER (WHERE events.doc IS NOT NULL))[1] AS doc,
+      (array_agg(events.hours ORDER BY events.ord DESC) FILTER (WHERE events.hours IS NOT NULL))[1] AS hours,
+      (array_agg(events.unit ORDER BY events.ord DESC) FILTER (WHERE events.unit IS NOT NULL))[1] AS unit,
+      (array_agg(events.currency ORDER BY events.ord DESC) FILTER (WHERE events.currency IS NOT NULL))[1] AS currency,
+      (array_agg(events.direction_id ORDER BY events.ord DESC) FILTER (WHERE events.direction_id IS NOT NULL))[1] AS direction_id,
+      (array_agg(events.direction_name ORDER BY events.ord DESC) FILTER (WHERE events.direction_name IS NOT NULL))[1] AS direction_name,
+      (array_agg(events.direction_order ORDER BY events.ord DESC) FILTER (WHERE events.direction_order IS NOT NULL))[1] AS direction_order,
+      (array_agg(events.service_order ORDER BY events.ord DESC) FILTER (WHERE events.service_order IS NOT NULL))[1] AS service_order,
+      (array_agg(events.service_id ORDER BY events.ord DESC) FILTER (WHERE events.service_id IS NOT NULL))[1] AS service_id,
+      bool_or(events.ord = 0) AS in_base,
+      min(events.source_number) FILTER (WHERE events.ord > 0) AS intro_number,
+      min(events.ord) AS first_ord,
+      min(events.seq) FILTER (WHERE events.ord = 0) AS first_seq
+    FROM events GROUP BY events.item_id
+  )
+  SELECT agg.item_id, agg.name, coalesce(agg.doc, ''), coalesce(agg.hours, 0),
+         agg.quantity, coalesce(agg.price, 0), coalesce(agg.unit, ''),
+         coalesce(agg.currency, 'Рубль'), round(agg.quantity * coalesce(agg.price, 0), 2),
+         agg.direction_id, agg.direction_name, agg.direction_order,
+         agg.service_order, agg.service_id, agg.added_quantity,
+         CASE WHEN agg.in_base THEN 0 ELSE coalesce(agg.intro_number, 0) END
+  FROM agg
+  ORDER BY agg.first_ord, agg.first_seq NULLS LAST, agg.name;
+END $function$;
+
+GRANT EXECUTE ON FUNCTION public.contract_positions(uuid) TO authenticated, service_role;
+
+
+-- ─────────────── 2026-12-26_training_requests.sql ───────────────
+-- Заявки на обучение по договору.
+-- 1) requests + request_services: состав заявки; названия/цены копируются из contract_positions.
+-- 2) amount = обучение + услуги; остаток количества (фикс. стоимость) защищён триггерами.
+-- 3) Заявка только по договору в статусе «Подписан»; программа — позиция unit='Человек'.
+-- 4) contract_files.request_id: скан заявки; без скана нельзя submitted.
+-- 5) registered ставит методист (или руководитель/админ) отдельной SECURITY DEFINER функцией.
+-- 6) methodist_requests(): все заявки без цен (компания, программа, кол-во, статус, скан).
+-- 7) RLS: менеджер — свои договоры, leader/admin — все, accountant читает, methodist — только функция.
+-- Применять к боевой БД вручную. Идемпотентно.
+
+
+-- ---------------------------------------------------------------------------
+-- 1. Таблицы.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.requests (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  document_id uuid NOT NULL REFERENCES public.documents(id) ON DELETE CASCADE,
+  item_id uuid NOT NULL,
+  program_name text NOT NULL DEFAULT '',
+  unit_price numeric NOT NULL DEFAULT 0,
+  learners_count integer NOT NULL DEFAULT 1 CHECK (learners_count >= 1),
+  amount numeric NOT NULL DEFAULT 0,
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'registered', 'cancelled')),
+  desired_start date,
+  comment text NOT NULL DEFAULT '' CHECK (char_length(comment) <= 3000),
+  invoice_id uuid REFERENCES public.contract_invoices(id) ON DELETE SET NULL,
+  reg_number text NOT NULL DEFAULT '' CHECK (char_length(reg_number) <= 80),
+  reg_year integer,
+  registered_at timestamptz,
+  created_by uuid,
+  demo boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS requests_document_idx ON public.requests(document_id, status);
+CREATE INDEX IF NOT EXISTS requests_item_idx ON public.requests(document_id, item_id);
+
+CREATE TABLE IF NOT EXISTS public.request_services (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  request_id uuid NOT NULL REFERENCES public.requests(id) ON DELETE CASCADE,
+  item_id uuid NOT NULL,
+  name text NOT NULL DEFAULT '',
+  unit_price numeric NOT NULL DEFAULT 0,
+  quantity integer NOT NULL DEFAULT 1 CHECK (quantity >= 1),
+  UNIQUE (request_id, item_id)
+);
+CREATE INDEX IF NOT EXISTS request_services_request_idx ON public.request_services(request_id);
+
+-- Скан заявки.
+ALTER TABLE public.contract_files ADD COLUMN IF NOT EXISTS request_id uuid REFERENCES public.requests(id) ON DELETE CASCADE;
+CREATE INDEX IF NOT EXISTS contract_files_request_idx ON public.contract_files(request_id);
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.requests, public.request_services TO authenticated;
+GRANT ALL ON public.requests, public.request_services TO service_role;
+ALTER TABLE public.requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.request_services ENABLE ROW LEVEL SECURITY;
+
+-- ---------------------------------------------------------------------------
+-- 2. Позиция договора для заявки (из contract_positions, права через RLS).
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.crm_request_position(p_document_id uuid, p_item_id uuid)
+RETURNS TABLE (name text, unit text, price numeric, quantity numeric)
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path TO 'public' AS $function$
+  SELECT p.name, p.unit, p.price, p.quantity
+  FROM public.contract_positions(p_document_id) p
+  WHERE p.item_id = p_item_id;
+$function$;
+GRANT EXECUTE ON FUNCTION public.crm_request_position(uuid, uuid) TO authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
+-- 3. Заявка: копирование названия/цены, amount, остаток, статусы, скан.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.crm_request_fill() RETURNS trigger
+LANGUAGE plpgsql SET search_path TO 'public' AS $function$
+DECLARE doc record; pos record; used numeric; svc_sum numeric;
+BEGIN
+  SELECT kind, status, contract_type INTO doc FROM public.documents WHERE id = NEW.document_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Договор не найден или у вас нет к нему доступа'; END IF;
+  IF TG_OP = 'INSERT' AND (doc.kind <> 'Договор' OR doc.status <> 'Подписан') THEN
+    RAISE EXCEPTION 'Заявка создаётся только по договору в статусе «Подписан»';
+  END IF;
+  SELECT * INTO pos FROM public.crm_request_position(NEW.document_id, NEW.item_id);
+  IF NOT FOUND THEN RAISE EXCEPTION 'Позиция программы не найдена в договоре'; END IF;
+  IF pos.unit <> 'Человек' THEN RAISE EXCEPTION 'Программа — позиция с единицей измерения «Человек»'; END IF;
+  NEW.program_name := pos.name;
+  NEW.unit_price := pos.price;
+  -- Остаток программы: неотменённые заявки (включая черновики) резервируют количество.
+  IF doc.contract_type = 'С фиксированной стоимостью' THEN
+    SELECT coalesce(sum(learners_count), 0) INTO used FROM public.requests
+      WHERE document_id = NEW.document_id AND item_id = NEW.item_id AND status <> 'cancelled' AND id <> NEW.id;
+    IF used + NEW.learners_count > pos.quantity THEN
+      RAISE EXCEPTION 'Превышен остаток позиции «%»: доступно %', pos.name, greatest(pos.quantity - used, 0);
+    END IF;
+  END IF;
+  SELECT coalesce(sum(quantity * unit_price), 0) INTO svc_sum FROM public.request_services WHERE request_id = NEW.id;
+  NEW.amount := round(NEW.learners_count * NEW.unit_price + svc_sum, 2);
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW.status = 'submitted' AND OLD.status = 'draft'
+       AND NOT EXISTS (SELECT 1 FROM public.contract_files WHERE request_id = NEW.id) THEN
+      RAISE EXCEPTION 'Прикрепите скан заявки перед отправкой';
+    END IF;
+    IF NEW.status = 'registered' AND OLD.status <> 'registered' AND current_user <> 'postgres' THEN
+      RAISE EXCEPTION 'Регистрация выполняется методистом через отдельную функцию';
+    END IF;
+    IF OLD.status <> 'draft' AND (NEW.learners_count <> OLD.learners_count OR NEW.item_id <> OLD.item_id
+       OR NEW.desired_start IS DISTINCT FROM OLD.desired_start) THEN
+      RAISE EXCEPTION 'Заявка уже отправлена: состав и количество меняются только в черновике';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $function$;
+DROP TRIGGER IF EXISTS request_fill ON public.requests;
+CREATE TRIGGER request_fill BEFORE INSERT OR UPDATE ON public.requests
+  FOR EACH ROW EXECUTE FUNCTION public.crm_request_fill();
+
+-- ---------------------------------------------------------------------------
+-- 4. Услуги заявки: копирование названия/цены, остаток, только черновик.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.crm_request_service_fill() RETURNS trigger
+LANGUAGE plpgsql SET search_path TO 'public' AS $function$
+DECLARE req record; ctype text; pos record; used numeric;
+BEGIN
+  SELECT document_id, status INTO req FROM public.requests WHERE id = NEW.request_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Заявка не найдена или у вас нет к ней доступа'; END IF;
+  IF req.status <> 'draft' THEN RAISE EXCEPTION 'Услуги меняются только в черновике заявки'; END IF;
+  SELECT contract_type INTO ctype FROM public.documents WHERE id = req.document_id;
+  SELECT * INTO pos FROM public.crm_request_position(req.document_id, NEW.item_id);
+  IF NOT FOUND THEN RAISE EXCEPTION 'Позиция услуги не найдена в договоре'; END IF;
+  IF pos.unit = 'Человек' THEN RAISE EXCEPTION 'Услуга — позиция с единицей измерения, отличной от «Человек»'; END IF;
+  NEW.name := pos.name;
+  NEW.unit_price := pos.price;
+  IF ctype = 'С фиксированной стоимостью' THEN
+    SELECT coalesce(sum(rs.quantity), 0) INTO used
+      FROM public.request_services rs JOIN public.requests r ON r.id = rs.request_id
+      WHERE r.document_id = req.document_id AND rs.item_id = NEW.item_id AND r.status <> 'cancelled' AND rs.id <> NEW.id;
+    IF used + NEW.quantity > pos.quantity THEN
+      RAISE EXCEPTION 'Превышен остаток услуги «%»: доступно %', pos.name, greatest(pos.quantity - used, 0);
+    END IF;
+  END IF;
+  RETURN NEW;
+END $function$;
+DROP TRIGGER IF EXISTS request_service_fill ON public.request_services;
+CREATE TRIGGER request_service_fill BEFORE INSERT OR UPDATE ON public.request_services
+  FOR EACH ROW EXECUTE FUNCTION public.crm_request_service_fill();
+
+-- Пересчёт amount при изменении услуг.
+CREATE OR REPLACE FUNCTION public.crm_request_recalc() RETURNS trigger
+LANGUAGE plpgsql SET search_path TO 'public' AS $function$
+DECLARE rid uuid;
+BEGIN
+  rid := coalesce(NEW.request_id, OLD.request_id);
+  UPDATE public.requests
+    SET amount = round(learners_count * unit_price + coalesce((SELECT sum(quantity * unit_price) FROM public.request_services WHERE request_id = rid), 0), 2),
+        updated_at = now()
+    WHERE id = rid;
+  RETURN NULL;
+END $function$;
+DROP TRIGGER IF EXISTS request_recalc ON public.request_services;
+CREATE TRIGGER request_recalc AFTER INSERT OR UPDATE OR DELETE ON public.request_services
+  FOR EACH ROW EXECUTE FUNCTION public.crm_request_recalc();
+
+-- ---------------------------------------------------------------------------
+-- 5. Регистрация методистом и окно методиста без цен.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.register_request(p_id uuid, p_reg_number text, p_reg_year integer)
+RETURNS TABLE (id uuid, status text, reg_number text, reg_year integer)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $function$
+DECLARE role text;
+BEGIN
+  SELECT r.role INTO role FROM public.user_roles r WHERE r.user_id = auth.uid();
+  IF role IS NULL OR role NOT IN ('methodist', 'leader', 'admin') THEN
+    RAISE EXCEPTION 'Регистрировать заявку может методист, руководитель или администратор';
+  END IF;
+  IF coalesce(btrim(p_reg_number), '') = '' OR p_reg_year IS NULL THEN
+    RAISE EXCEPTION 'Укажите регистрационный номер и год';
+  END IF;
+  RETURN QUERY
+  UPDATE public.requests
+    SET status = 'registered', reg_number = btrim(p_reg_number), reg_year = p_reg_year, registered_at = now(), updated_at = now()
+    WHERE public.requests.id = p_id AND public.requests.status = 'submitted'
+    RETURNING public.requests.id, public.requests.status, public.requests.reg_number, public.requests.reg_year;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Регистрировать можно только отправленную заявку'; END IF;
+END $function$;
+GRANT EXECUTE ON FUNCTION public.register_request(uuid, text, integer) TO authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.methodist_requests()
+RETURNS TABLE (id uuid, company text, program_name text, learners_count integer, status text, scan_name text, scan_file_id uuid)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' AS $function$
+DECLARE role text;
+BEGIN
+  SELECT r.role INTO role FROM public.user_roles r WHERE r.user_id = auth.uid();
+  IF role IS NULL OR role NOT IN ('methodist', 'leader', 'admin') THEN RAISE EXCEPTION 'Недостаточно прав'; END IF;
+  RETURN QUERY
+  SELECT q.id, c.name, q.program_name, q.learners_count, q.status, f.name, f.id
+  FROM public.requests q
+  JOIN public.documents d ON d.id = q.document_id
+  JOIN public.clients c ON c.id = d.client_id
+  LEFT JOIN LATERAL (
+    SELECT cf.id, cf.name FROM public.contract_files cf WHERE cf.request_id = q.id ORDER BY cf.created_at DESC LIMIT 1
+  ) f ON true
+  WHERE NOT q.demo;
+END $function$;
+GRANT EXECUTE ON FUNCTION public.methodist_requests() TO authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
+-- 6. RLS.
+-- ---------------------------------------------------------------------------
+DROP POLICY IF EXISTS requests_active_staff ON public.requests;
+CREATE POLICY requests_active_staff ON public.requests AS RESTRICTIVE FOR ALL TO authenticated
+  USING ((SELECT public.crm_is_active())) WITH CHECK ((SELECT public.crm_is_active()));
+DROP POLICY IF EXISTS request_services_active_staff ON public.request_services;
+CREATE POLICY request_services_active_staff ON public.request_services AS RESTRICTIVE FOR ALL TO authenticated
+  USING ((SELECT public.crm_is_active())) WITH CHECK ((SELECT public.crm_is_active()));
+
+DROP POLICY IF EXISTS requests_read ON public.requests;
+CREATE POLICY requests_read ON public.requests FOR SELECT TO authenticated
+USING (
+  demo
+  OR EXISTS (SELECT 1 FROM public.documents d WHERE d.id = document_id AND d.owner_id = (SELECT auth.uid()))
+  OR (SELECT public.is_supervisor())
+  OR (SELECT public.has_role((SELECT auth.uid()), 'accountant'::public.app_role))
+);
+DROP POLICY IF EXISTS requests_insert ON public.requests;
+CREATE POLICY requests_insert ON public.requests FOR INSERT TO authenticated
+WITH CHECK (
+  NOT demo
+  AND EXISTS (SELECT 1 FROM public.documents d WHERE d.id = document_id AND NOT d.demo
+    AND (d.owner_id = (SELECT auth.uid()) OR (SELECT public.is_supervisor())))
+);
+DROP POLICY IF EXISTS requests_update ON public.requests;
+CREATE POLICY requests_update ON public.requests FOR UPDATE TO authenticated
+USING (
+  NOT demo
+  AND EXISTS (SELECT 1 FROM public.documents d WHERE d.id = document_id AND NOT d.demo
+    AND (d.owner_id = (SELECT auth.uid()) OR (SELECT public.is_supervisor())))
+)
+WITH CHECK (
+  EXISTS (SELECT 1 FROM public.documents d WHERE d.id = document_id AND NOT d.demo
+    AND (d.owner_id = (SELECT auth.uid()) OR (SELECT public.is_supervisor())))
+);
+DROP POLICY IF EXISTS requests_delete ON public.requests;
+CREATE POLICY requests_delete ON public.requests FOR DELETE TO authenticated
+USING (
+  status = 'draft'
+  AND EXISTS (SELECT 1 FROM public.documents d WHERE d.id = document_id AND NOT d.demo
+    AND (d.owner_id = (SELECT auth.uid()) OR (SELECT public.is_supervisor())))
+);
+
+DROP POLICY IF EXISTS request_services_read ON public.request_services;
+CREATE POLICY request_services_read ON public.request_services FOR SELECT TO authenticated
+USING (EXISTS (SELECT 1 FROM public.requests q WHERE q.id = request_id));
+DROP POLICY IF EXISTS request_services_write ON public.request_services;
+CREATE POLICY request_services_write ON public.request_services FOR ALL TO authenticated
+USING (
+  EXISTS (SELECT 1 FROM public.requests q JOIN public.documents d ON d.id = q.document_id
+    WHERE q.id = request_id AND q.status = 'draft' AND NOT q.demo
+      AND (d.owner_id = (SELECT auth.uid()) OR (SELECT public.is_supervisor())))
+)
+WITH CHECK (
+  EXISTS (SELECT 1 FROM public.requests q JOIN public.documents d ON d.id = q.document_id
+    WHERE q.id = request_id AND q.status = 'draft' AND NOT q.demo
+      AND (d.owner_id = (SELECT auth.uid()) OR (SELECT public.is_supervisor())))
+);
+
+
+-- ─────────────── 2026-12-26_requests_for_tenders.sql ───────────────
+-- Заявки на обучение и по КОНТРАКТУ, как по договору:
+-- 1) договор — статус «Подписан», контракт — статус «Действует» («Исполнен» — нельзя);
+-- 2) остаток количества: у контракта всегда по количеству позиции (фиксированный объём закупки),
+--    у договора — только при contract_type = 'С фиксированной стоимостью'.
+-- Меняются только два триггера; таблицы, RLS и функции методиста/регистрации не затрагиваются.
+-- Применять к боевой БД вручную. Идемпотентно.
+
+
+CREATE OR REPLACE FUNCTION public.crm_request_fill() RETURNS trigger
+LANGUAGE plpgsql SET search_path TO 'public' AS $function$
+DECLARE doc record; pos record; used numeric; svc_sum numeric; limited boolean;
+BEGIN
+  SELECT kind, status, contract_type INTO doc FROM public.documents WHERE id = NEW.document_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Договор не найден или у вас нет к нему доступа'; END IF;
+  IF TG_OP = 'INSERT' THEN
+    IF doc.kind = 'Договор' AND doc.status <> 'Подписан' THEN
+      RAISE EXCEPTION 'Заявка создаётся только по договору в статусе «Подписан»';
+    END IF;
+    IF doc.kind = 'Контракт' AND doc.status <> 'Действует' THEN
+      RAISE EXCEPTION 'Заявка создаётся только по контракту в статусе «Действует»';
+    END IF;
+    IF doc.kind NOT IN ('Договор', 'Контракт') THEN
+      RAISE EXCEPTION 'Заявки создаются только по договору или контракту';
+    END IF;
+  END IF;
+  SELECT * INTO pos FROM public.crm_request_position(NEW.document_id, NEW.item_id);
+  IF NOT FOUND THEN RAISE EXCEPTION 'Позиция программы не найдена в договоре'; END IF;
+  IF pos.unit <> 'Человек' THEN RAISE EXCEPTION 'Программа — позиция с единицей измерения «Человек»'; END IF;
+  NEW.program_name := pos.name;
+  NEW.unit_price := pos.price;
+  -- Остаток программы: неотменённые заявки (включая черновики) резервируют количество.
+  limited := doc.kind = 'Контракт' OR doc.contract_type = 'С фиксированной стоимостью';
+  IF limited THEN
+    SELECT coalesce(sum(learners_count), 0) INTO used FROM public.requests
+      WHERE document_id = NEW.document_id AND item_id = NEW.item_id AND status <> 'cancelled' AND id <> NEW.id;
+    IF used + NEW.learners_count > pos.quantity THEN
+      RAISE EXCEPTION 'Превышен остаток позиции «%»: доступно %', pos.name, greatest(pos.quantity - used, 0);
+    END IF;
+  END IF;
+  SELECT coalesce(sum(quantity * unit_price), 0) INTO svc_sum FROM public.request_services WHERE request_id = NEW.id;
+  NEW.amount := round(NEW.learners_count * NEW.unit_price + svc_sum, 2);
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW.status = 'submitted' AND OLD.status = 'draft'
+       AND NOT EXISTS (SELECT 1 FROM public.contract_files WHERE request_id = NEW.id) THEN
+      RAISE EXCEPTION 'Прикрепите скан заявки перед отправкой';
+    END IF;
+    IF NEW.status = 'registered' AND OLD.status <> 'registered' AND current_user <> 'postgres' THEN
+      RAISE EXCEPTION 'Регистрация выполняется методистом через отдельную функцию';
+    END IF;
+    IF OLD.status <> 'draft' AND (NEW.learners_count <> OLD.learners_count OR NEW.item_id <> OLD.item_id
+       OR NEW.desired_start IS DISTINCT FROM OLD.desired_start) THEN
+      RAISE EXCEPTION 'Заявка уже отправлена: состав и количество меняются только в черновике';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.crm_request_service_fill() RETURNS trigger
+LANGUAGE plpgsql SET search_path TO 'public' AS $function$
+DECLARE req record; doc record; pos record; used numeric; limited boolean;
+BEGIN
+  SELECT document_id, status INTO req FROM public.requests WHERE id = NEW.request_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Заявка не найдена или у вас нет к ней доступа'; END IF;
+  IF req.status <> 'draft' THEN RAISE EXCEPTION 'Услуги меняются только в черновике заявки'; END IF;
+  SELECT kind, contract_type INTO doc FROM public.documents WHERE id = req.document_id;
+  SELECT * INTO pos FROM public.crm_request_position(req.document_id, NEW.item_id);
+  IF NOT FOUND THEN RAISE EXCEPTION 'Позиция услуги не найдена в договоре'; END IF;
+  IF pos.unit = 'Человек' THEN RAISE EXCEPTION 'Услуга — позиция с единицей измерения, отличной от «Человек»'; END IF;
+  NEW.name := pos.name;
+  NEW.unit_price := pos.price;
+  limited := doc.kind = 'Контракт' OR doc.contract_type = 'С фиксированной стоимостью';
+  IF limited THEN
+    SELECT coalesce(sum(rs.quantity), 0) INTO used
+      FROM public.request_services rs JOIN public.requests r ON r.id = rs.request_id
+      WHERE r.document_id = req.document_id AND rs.item_id = NEW.item_id AND r.status <> 'cancelled' AND rs.id <> NEW.id;
+    IF used + NEW.quantity > pos.quantity THEN
+      RAISE EXCEPTION 'Превышен остаток услуги «%»: доступно %', pos.name, greatest(pos.quantity - used, 0);
+    END IF;
+  END IF;
+  RETURN NEW;
+END $function$;
+
+
+-- ─────────────── 2026-12-26_fix_requests_functions.sql ───────────────
+-- Корректировка функций после применения 2026-12-26_contract_positions.sql и
+-- 2026-12-26_training_requests.sql:
+-- 1) contract_positions: устранена неоднозначность имён (RETURNS TABLE vs колонки CTE) — 42702;
+--    added_quantity считает только количество, добавленное соглашениями (база = 0).
+-- 2) register_request / methodist_requests: проверка роли отсекает и NULL (аноним), иначе обход прав.
+-- Применять к боевой БД вручную. Идемпотентно.
+
+
+CREATE OR REPLACE FUNCTION public.contract_positions(p_document_id uuid)
+RETURNS TABLE (
+  item_id uuid, name text, doc text, hours numeric, quantity numeric, price numeric,
+  unit text, currency text, summa numeric,
+  direction_id uuid, direction_name text, direction_order integer,
+  service_order integer, service_id uuid,
+  added_quantity numeric, source_number integer
+)
+LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path TO 'public' AS $function$
+BEGIN
+  RETURN QUERY
+  WITH base AS (
+    SELECT (elem->>'item_id')::uuid AS item_id,
+           elem->>'name' AS name, elem->>'doc' AS doc,
+           (elem->>'hours')::numeric AS hours,
+           coalesce((elem->>'quantity')::numeric, 0) AS quantity,
+           (elem->>'price')::numeric AS price,
+           elem->>'unit' AS unit, elem->>'currency' AS currency,
+           (elem->>'direction_id')::uuid AS direction_id,
+           elem->>'direction_name' AS direction_name,
+           (elem->>'direction_order')::integer AS direction_order,
+           (elem->>'service_order')::integer AS service_order,
+           (elem->>'service_id')::uuid AS service_id,
+           0 AS ord, pos::integer AS seq, 0 AS source_number
+    FROM public.documents d,
+         jsonb_array_elements(d.items) WITH ORDINALITY AS t(elem, pos)
+    WHERE d.id = p_document_id
+  ),
+  ag AS (
+    SELECT a.id, a.number,
+           row_number() OVER (ORDER BY a.number, a.date, a.created_at) AS ord
+    FROM public.contract_addenda a
+    WHERE a.document_id = p_document_id AND a.signed_at IS NOT NULL
+  ),
+  delta AS (
+    SELECT (elem->>'item_id')::uuid AS item_id,
+           elem->>'name' AS name, elem->>'doc' AS doc,
+           (elem->>'hours')::numeric AS hours,
+           coalesce((elem->>'quantity')::numeric, 0) AS quantity,
+           (elem->>'price')::numeric AS price,
+           elem->>'unit' AS unit, elem->>'currency' AS currency,
+           (elem->>'direction_id')::uuid AS direction_id,
+           elem->>'direction_name' AS direction_name,
+           (elem->>'direction_order')::integer AS direction_order,
+           (elem->>'service_order')::integer AS service_order,
+           (elem->>'service_id')::uuid AS service_id,
+           ag.ord, 0 AS seq, ag.number AS source_number
+    FROM ag
+    JOIN public.contract_addenda a ON a.id = ag.id
+    CROSS JOIN LATERAL jsonb_array_elements(a.items) elem
+  ),
+  events AS (
+    SELECT base.item_id, base.name, base.doc, base.hours, base.quantity, base.price, base.unit, base.currency,
+           base.direction_id, base.direction_name, base.direction_order, base.service_order, base.service_id,
+           base.ord, base.seq, 0 AS added, base.source_number FROM base
+    UNION ALL
+    SELECT delta.item_id, delta.name, delta.doc, delta.hours, delta.quantity, delta.price, delta.unit, delta.currency,
+           delta.direction_id, delta.direction_name, delta.direction_order, delta.service_order, delta.service_id,
+           delta.ord, delta.seq, delta.quantity AS added, delta.source_number FROM delta
+  ),
+  agg AS (
+    SELECT events.item_id,
+      sum(events.quantity) AS quantity,
+      sum(events.added) AS added_quantity,
+      (array_agg(events.price ORDER BY events.ord DESC) FILTER (WHERE events.price IS NOT NULL))[1] AS price,
+      (array_agg(events.name ORDER BY events.ord DESC) FILTER (WHERE events.name IS NOT NULL))[1] AS name,
+      (array_agg(events.doc ORDER BY events.ord DESC) FILTER (WHERE events.doc IS NOT NULL))[1] AS doc,
+      (array_agg(events.hours ORDER BY events.ord DESC) FILTER (WHERE events.hours IS NOT NULL))[1] AS hours,
+      (array_agg(events.unit ORDER BY events.ord DESC) FILTER (WHERE events.unit IS NOT NULL))[1] AS unit,
+      (array_agg(events.currency ORDER BY events.ord DESC) FILTER (WHERE events.currency IS NOT NULL))[1] AS currency,
+      (array_agg(events.direction_id ORDER BY events.ord DESC) FILTER (WHERE events.direction_id IS NOT NULL))[1] AS direction_id,
+      (array_agg(events.direction_name ORDER BY events.ord DESC) FILTER (WHERE events.direction_name IS NOT NULL))[1] AS direction_name,
+      (array_agg(events.direction_order ORDER BY events.ord DESC) FILTER (WHERE events.direction_order IS NOT NULL))[1] AS direction_order,
+      (array_agg(events.service_order ORDER BY events.ord DESC) FILTER (WHERE events.service_order IS NOT NULL))[1] AS service_order,
+      (array_agg(events.service_id ORDER BY events.ord DESC) FILTER (WHERE events.service_id IS NOT NULL))[1] AS service_id,
+      bool_or(events.ord = 0) AS in_base,
+      min(events.source_number) FILTER (WHERE events.ord > 0) AS intro_number,
+      min(events.ord) AS first_ord,
+      min(events.seq) FILTER (WHERE events.ord = 0) AS first_seq
+    FROM events GROUP BY events.item_id
+  )
+  SELECT agg.item_id, agg.name, coalesce(agg.doc, ''), coalesce(agg.hours, 0),
+         agg.quantity, coalesce(agg.price, 0), coalesce(agg.unit, ''),
+         coalesce(agg.currency, 'Рубль'), round(agg.quantity * coalesce(agg.price, 0), 2),
+         agg.direction_id, agg.direction_name, agg.direction_order,
+         agg.service_order, agg.service_id, agg.added_quantity,
+         CASE WHEN agg.in_base THEN 0 ELSE coalesce(agg.intro_number, 0) END
+  FROM agg
+  ORDER BY agg.first_ord, agg.first_seq NULLS LAST, agg.name;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.register_request(p_id uuid, p_reg_number text, p_reg_year integer)
+RETURNS TABLE (id uuid, status text, reg_number text, reg_year integer)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $function$
+DECLARE role text;
+BEGIN
+  SELECT r.role INTO role FROM public.user_roles r WHERE r.user_id = auth.uid();
+  IF role IS NULL OR role NOT IN ('methodist', 'leader', 'admin') THEN
+    RAISE EXCEPTION 'Регистрировать заявку может методист, руководитель или администратор';
+  END IF;
+  IF coalesce(btrim(p_reg_number), '') = '' OR p_reg_year IS NULL THEN
+    RAISE EXCEPTION 'Укажите регистрационный номер и год';
+  END IF;
+  RETURN QUERY
+  UPDATE public.requests
+    SET status = 'registered', reg_number = btrim(p_reg_number), reg_year = p_reg_year, registered_at = now(), updated_at = now()
+    WHERE public.requests.id = p_id AND public.requests.status = 'submitted'
+    RETURNING public.requests.id, public.requests.status, public.requests.reg_number, public.requests.reg_year;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Регистрировать можно только отправленную заявку'; END IF;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.methodist_requests()
+RETURNS TABLE (id uuid, company text, program_name text, learners_count integer, status text, scan_name text, scan_file_id uuid)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' AS $function$
+DECLARE role text;
+BEGIN
+  SELECT r.role INTO role FROM public.user_roles r WHERE r.user_id = auth.uid();
+  IF role IS NULL OR role NOT IN ('methodist', 'leader', 'admin') THEN RAISE EXCEPTION 'Недостаточно прав'; END IF;
+  RETURN QUERY
+  SELECT q.id, c.name, q.program_name, q.learners_count, q.status, f.name, f.id
+  FROM public.requests q
+  JOIN public.documents d ON d.id = q.document_id
+  JOIN public.clients c ON c.id = d.client_id
+  LEFT JOIN LATERAL (
+    SELECT cf.id, cf.name FROM public.contract_files cf WHERE cf.request_id = q.id ORDER BY cf.created_at DESC LIMIT 1
+  ) f ON true
+  WHERE NOT q.demo;
+END $function$;
+
+GRANT EXECUTE ON FUNCTION public.contract_positions(uuid) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.register_request(uuid, text, integer) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.methodist_requests() TO authenticated, service_role;
+
+
+-- ─────────────── 2026-12-28_requests_status_guard.sql ───────────────
+-- Заявки: защита статусов от прямого изменения через API.
+-- 1) INSERT: новая заявка — только draft или cancelled (нельзя сразу submitted/registered).
+-- 2) Матрица переходов (UPDATE): draft -> submitted | cancelled;
+--    submitted -> registered (только через register_request) | cancelled;
+--    registered -> cancelled; cancelled — конечный статус. Возврат в draft запрещён.
+-- 3) reg_number / reg_year / registered_at меняет только регистрация (submitted -> registered
+--    через register_request); после регистрации они заморожены.
+-- 4) Заявку нельзя перенести на другой договор.
+-- Применять к боевой БД вручную. Идемпотентно.
+
+
+CREATE OR REPLACE FUNCTION public.crm_request_fill() RETURNS trigger
+LANGUAGE plpgsql SET search_path TO 'public' AS $function$
+DECLARE doc record; pos record; used numeric; svc_sum numeric; limited boolean;
+BEGIN
+  SELECT kind, status, contract_type INTO doc FROM public.documents WHERE id = NEW.document_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Договор не найден или у вас нет к нему доступа'; END IF;
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status NOT IN ('draft', 'cancelled') THEN
+      RAISE EXCEPTION 'Новую заявку можно создать только черновиком или отменённой';
+    END IF;
+    IF doc.kind = 'Договор' AND doc.status <> 'Подписан' THEN
+      RAISE EXCEPTION 'Заявка создаётся только по договору в статусе «Подписан»';
+    END IF;
+    IF doc.kind = 'Контракт' AND doc.status <> 'Действует' THEN
+      RAISE EXCEPTION 'Заявка создаётся только по контракту в статусе «Действует»';
+    END IF;
+    IF doc.kind NOT IN ('Договор', 'Контракт') THEN
+      RAISE EXCEPTION 'Заявки создаются только по договору или контракту';
+    END IF;
+  END IF;
+  SELECT * INTO pos FROM public.crm_request_position(NEW.document_id, NEW.item_id);
+  IF NOT FOUND THEN RAISE EXCEPTION 'Позиция программы не найдена в договоре'; END IF;
+  IF pos.unit <> 'Человек' THEN RAISE EXCEPTION 'Программа — позиция с единицей измерения «Человек»'; END IF;
+  NEW.program_name := pos.name;
+  NEW.unit_price := pos.price;
+  -- Остаток программы: неотменённые заявки (включая черновики) резервируют количество.
+  limited := doc.kind = 'Контракт' OR doc.contract_type = 'С фиксированной стоимостью';
+  IF limited AND NEW.status <> 'cancelled' THEN
+    SELECT coalesce(sum(learners_count), 0) INTO used FROM public.requests
+      WHERE document_id = NEW.document_id AND item_id = NEW.item_id AND status <> 'cancelled' AND id <> NEW.id;
+    IF used + NEW.learners_count > pos.quantity THEN
+      RAISE EXCEPTION 'Превышен остаток позиции «%»: доступно %', pos.name, greatest(pos.quantity - used, 0);
+    END IF;
+  END IF;
+  SELECT coalesce(sum(quantity * unit_price), 0) INTO svc_sum FROM public.request_services WHERE request_id = NEW.id;
+  NEW.amount := round(NEW.learners_count * NEW.unit_price + svc_sum, 2);
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW.document_id IS DISTINCT FROM OLD.document_id THEN
+      RAISE EXCEPTION 'Заявку нельзя перенести на другой договор';
+    END IF;
+    -- Матрица статусов. Повторная запись того же статуса разрешена (это обычное обновление полей).
+    IF NEW.status IS DISTINCT FROM OLD.status THEN
+      IF NEW.status = 'cancelled' THEN
+        NULL; -- отмена разрешена из любого статуса, кроме уже отменённой
+      ELSIF NEW.status = 'submitted' THEN
+        IF OLD.status <> 'draft' THEN
+          RAISE EXCEPTION 'Отправить можно только черновик заявки';
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM public.contract_files WHERE request_id = NEW.id) THEN
+          RAISE EXCEPTION 'Прикрепите скан заявки перед отправкой';
+        END IF;
+      ELSIF NEW.status = 'registered' THEN
+        IF OLD.status <> 'submitted' THEN
+          RAISE EXCEPTION 'Зарегистрировать можно только отправленную заявку';
+        END IF;
+        IF current_user NOT IN ('postgres', 'supabase_admin') THEN
+          RAISE EXCEPTION 'Регистрация выполняется методистом через отдельную функцию';
+        END IF;
+      ELSE
+        RAISE EXCEPTION 'Нельзя перевести заявку из статуса «%» в «%»', OLD.status, NEW.status;
+      END IF;
+    END IF;
+    -- Регистрационные данные проставляет только register_request (submitted -> registered).
+    IF (NEW.reg_number IS DISTINCT FROM OLD.reg_number
+        OR NEW.reg_year IS DISTINCT FROM OLD.reg_year
+        OR NEW.registered_at IS DISTINCT FROM OLD.registered_at)
+       AND NOT (OLD.status = 'submitted' AND NEW.status = 'registered'
+                AND current_user IN ('postgres', 'supabase_admin')) THEN
+      RAISE EXCEPTION 'Регистрационные данные заявки меняет только регистрация';
+    END IF;
+    IF OLD.status <> 'draft' AND (NEW.learners_count <> OLD.learners_count OR NEW.item_id <> OLD.item_id
+       OR NEW.desired_start IS DISTINCT FROM OLD.desired_start) THEN
+      RAISE EXCEPTION 'Заявка уже отправлена: состав и количество меняются только в черновике';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $function$;
+
+
+-- Проверка результата: триггер на заявках один (request_fill) и смотрит на статусы.
+select tgname, pg_get_triggerdef(t.oid) as definition
+  from pg_trigger t
+ where t.tgrelid = 'public.requests'::regclass and not t.tgisinternal
+ order by tgname;
 
 commit;
 
