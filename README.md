@@ -62,14 +62,15 @@ bun run build         # сборка
 - `src/test/` — тесты Vitest.
 - `deploy/migrations/` — SQL-миграции (применяются вручную по порядку дат через Supabase SQL Editor).
 - `deploy/supabase_setup.sql` — установочная схема для нового проекта Supabase.
+- `deploy/tests/` — SQL-тесты схемы (RLS, триггеры, RPC); `deploy/schema_check.sql` — проверка, что миграции применены.
 
 ## База данных
 
 - Новая миграция: `deploy/migrations/YYYY-MM-DD_<тема>.sql`; в том же изменении обновляется `deploy/supabase_setup.sql`.
 - Бакеты Storage: `client-files` (файлы контрагентов, политики по доступу к клиенту) и
   `crm-documents` (шаблоны и сформированные документы; политик нет — только серверные функции).
-- Сейчас `deploy/supabase_setup.sql` отстаёт от прод-схемы на 5 миграций из `deploy/migrations/` —
-  пересборка запланирована в этапе 1 (см. `roadmap.md`).
+- `deploy/supabase_setup.sql` пересобран из всех миграций `deploy/migrations/` по 2026-12-28 включительно.
+  Порядок миграций, SQL-тесты и резервные копии — в [deploy/README.md](deploy/README.md).
 
 ## Роли
 
@@ -82,3 +83,4 @@ bun run build         # сборка
 
 - [AGENTS.md](AGENTS.md) — правила архитектуры и разработки.
 - [roadmap.md](roadmap.md) — план работ по этапам.
+- [deploy/README.md](deploy/README.md) — миграции, установка схемы, SQL-тесты, [резервные копии](deploy/BACKUPS.md).

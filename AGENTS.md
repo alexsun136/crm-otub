@@ -13,6 +13,7 @@
 - CI (`.github/workflows/ci.yml`) на push в `main` и в PR запускает lint, format:check, typecheck, test, build. Все проверки должны быть зелёными.
 - Тесты — Vitest + Testing Library, `src/test/**/*.test.{ts,tsx}`. Новые правила и исправления багов закрывать тестами.
 - Миграции БД: новая миграция — `deploy/migrations/YYYY-MM-DD_<тема>.sql`, применяется вручную в Supabase SQL Editor. В том же изменении обновлять `deploy/supabase_setup.sql`, чтобы установочная схема не отставала от прод-схемы.
+- SQL-тесты схемы — `deploy/tests/*.test.sql` (одна транзакция и `ROLLBACK`, данные не остаются); после правок триггеров, политик и RPC прогонять их на тестовой базе (psql или SQL Editor). Что миграции применены на проде — показывает `deploy/schema_check.sql`. Порядок миграций и сборки setup — `deploy/README.md`.
 - Секреты — только в переменных окружения (Vercel / локальный `.env`; пример — `.env.example`). `.env` в git не коммитить.
 - `import.meta.env` — только для `VITE_*` (значения попадают в браузерный бандл); на сервере — `process.env`.
 
