@@ -1,6 +1,6 @@
 import { documentStatusKind, tenderStatuses } from "@/lib/tender";
 import { supabase } from "@/integrations/supabase/client";
-import { useState, type ReactNode } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   Building2,
@@ -37,7 +37,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { useCrm, useStateChange } from "./store";
 import { useCrmAuth } from "./auth";
-import { RecordDialog, DocumentPreview, type FormState } from "./forms";
+import type { FormState } from "./forms";
 import {
   canAccess,
   mainContactLink,
@@ -54,19 +54,35 @@ import {
   compareDocuments,
   compareProposalsCreated,
 } from "@/lib/crm-rules";
-import { DirectorySettings } from "./directories";
-import { ClientCard } from "./client-card";
-import { ContractCard } from "./contract-card";
-import { ProposalCard } from "./proposal-card";
-import { RequestsWindow } from "./requests-window";
-import { ServiceSettings } from "./services";
-import { OrganizationSettings } from "./organization";
-import { TemplateSettings } from "./templates";
 import { documentVersions, useProposalFiles } from "./proposal-actions";
-import { Employees } from "./employees";
-export { EmployeeDialog } from "./employees";
 import { saveProfile, saveLogo } from "@/lib/crm.functions";
 import type { CrmData, Document, Client } from "@/lib/crm-types";
+// Карточки, окна и вкладки настроек — отдельные чанки: раздел не грузит чужой код.
+const RecordDialog = lazy(() => import("./forms").then((m) => ({ default: m.RecordDialog })));
+const DocumentPreview = lazy(() => import("./forms").then((m) => ({ default: m.DocumentPreview })));
+const ClientCard = lazy(() => import("./client-card").then((m) => ({ default: m.ClientCard })));
+const ContractCard = lazy(() =>
+  import("./contract-card").then((m) => ({ default: m.ContractCard })),
+);
+const ProposalCard = lazy(() =>
+  import("./proposal-card").then((m) => ({ default: m.ProposalCard })),
+);
+const RequestsWindow = lazy(() =>
+  import("./requests-window").then((m) => ({ default: m.RequestsWindow })),
+);
+const Employees = lazy(() => import("./employees").then((m) => ({ default: m.Employees })));
+const OrganizationSettings = lazy(() =>
+  import("./organization").then((m) => ({ default: m.OrganizationSettings })),
+);
+const DirectorySettings = lazy(() =>
+  import("./directories").then((m) => ({ default: m.DirectorySettings })),
+);
+const ServiceSettings = lazy(() =>
+  import("./services").then((m) => ({ default: m.ServiceSettings })),
+);
+const TemplateSettings = lazy(() =>
+  import("./templates").then((m) => ({ default: m.TemplateSettings })),
+);
 export function Status({ value }: { value: string }) {
   const tone = ["Новый", "Новая заявка", "Предложение", "Подготовлено"].includes(value)
     ? "info"
@@ -134,24 +150,30 @@ export type Section =
   | "employees"
   | "settings"
   | "requests";
+function LoadingView() {
+  return (
+    <div className="loading-view">
+      <LoaderCircle size={24} />
+      Загрузка рабочего пространства…
+    </div>
+  );
+}
+/** Ленивый раздел или вкладка: пока чанк едет, показываем ту же заставку. */
+function Deferred({ children }: { children: ReactNode }) {
+  return <Suspense fallback={<LoadingView />}>{children}</Suspense>;
+}
 export function CrmView({ section, clientId }: { section: Section; clientId?: string }) {
   const { data, loading, error, refresh } = useCrm();
   const [form, setForm] = useState<FormState | null>(null);
   const [preview, setPreview] = useState<Document | null>(null);
-  if (loading)
-    return (
-      <div className="loading-view">
-        <LoaderCircle size={24} />
-        Загрузка рабочего пространства…
-      </div>
-    );
+  if (loading) return <LoadingView />;
   if (error || !data)
     return (
       <div className="empty-state">
         <AlertCircle />
         <strong>Не удалось загрузить данные</strong>
         <p>{error}</p>
-        <Button className="mt-5" onClick={refresh}>
+        <Button className="mt-5" onClick={() => void refresh()}>
           Повторить
         </Button>
       </div>
@@ -159,38 +181,61 @@ export function CrmView({ section, clientId }: { section: Section; clientId?: st
   const open = (state: FormState) => setForm(state);
   return (
     <>
-      {clientId ? (
-        <ClientCard data={data} id={clientId} open={open} preview={setPreview} />
-      ) : section === "home" ? (
-        <Dashboard data={data} open={open} />
-      ) : section === "clients" ? (
-        <Clients data={data} open={open} />
-      ) : section === "training" || section === "safety" ? (
-        <Documents
-          data={data}
-          domain={section === "training" ? "training" : "safety"}
-          open={open}
-          preview={setPreview}
-        />
-      ) : section === "pipeline" ? (
-        <Pipeline data={data} open={open} />
-      ) : section === "tasks" ? (
-        <Tasks data={data} open={open} />
-      ) : section === "employees" ? (
-        <Employees data={data} />
-      ) : section === "requests" ? (
-        <RequestsWindow />
-      ) : (
-        <Settings data={data} />
+      {data.warnings && data.warnings.length > 0 && (
+        <div className="demo-banner" role="status">
+          <span>
+            <AlertCircle size={14} />
+            Не загрузились разделы: {data.warnings.join(", ")}. Остальные данные на месте.
+          </span>
+          <Button size="sm" variant="outline" onClick={() => void refresh()}>
+            Повторить
+          </Button>
+        </div>
       )}
-      <RecordDialog form={form} onClose={() => setForm(null)} />
+      <Deferred>
+        {clientId ? (
+          <ClientCard data={data} id={clientId} open={open} preview={setPreview} />
+        ) : section === "home" ? (
+          <Dashboard data={data} open={open} />
+        ) : section === "clients" ? (
+          <Clients data={data} open={open} />
+        ) : section === "training" || section === "safety" ? (
+          <Documents
+            data={data}
+            domain={section === "training" ? "training" : "safety"}
+            open={open}
+            preview={setPreview}
+          />
+        ) : section === "pipeline" ? (
+          <Pipeline data={data} open={open} />
+        ) : section === "tasks" ? (
+          <Tasks data={data} open={open} />
+        ) : section === "employees" ? (
+          <Employees data={data} />
+        ) : section === "requests" ? (
+          <RequestsWindow />
+        ) : (
+          <Settings data={data} />
+        )}
+      </Deferred>
+      {form && (
+        <Suspense fallback={null}>
+          <RecordDialog form={form} onClose={() => setForm(null)} />
+        </Suspense>
+      )}
       {preview && (preview.kind === "Договор" || preview.kind === "Контракт") && !preview.demo ? (
-        <ContractCard id={preview.id} onClose={() => setPreview(null)} open={open} />
+        <Suspense fallback={null}>
+          <ContractCard id={preview.id} onClose={() => setPreview(null)} open={open} />
+        </Suspense>
       ) : preview && preview.kind === "Предложение" && !preview.demo ? (
-        <ProposalCard id={preview.id} onClose={() => setPreview(null)} open={open} />
-      ) : (
-        <DocumentPreview document={preview} onClose={() => setPreview(null)} />
-      )}
+        <Suspense fallback={null}>
+          <ProposalCard id={preview.id} onClose={() => setPreview(null)} open={open} />
+        </Suspense>
+      ) : preview ? (
+        <Suspense fallback={null}>
+          <DocumentPreview document={preview} onClose={() => setPreview(null)} />
+        </Suspense>
+      ) : null}
     </>
   );
 }
@@ -1232,7 +1277,7 @@ function Settings({ data }: { data: CrmData }) {
   const mutation = useMutation({
     mutationFn: () => save({ data: { display_name: name, phone } }),
     onSuccess: () => {
-      refresh();
+      refresh("core");
       toast.success("Профиль сохранён");
     },
     onError: (e) => toast.error(friendlyError(e)),
@@ -1390,13 +1435,21 @@ function Settings({ data }: { data: CrmData }) {
           {data.roles.find((r) => r.user_id === user?.id)?.role === "admin" && <LogoSettings />}
         </div>
       ) : tab === "organization" ? (
-        <OrganizationSettings data={data} />
+        <Deferred>
+          <OrganizationSettings data={data} />
+        </Deferred>
       ) : tab === "directories" ? (
-        <DirectorySettings data={data} />
+        <Deferred>
+          <DirectorySettings data={data} />
+        </Deferred>
       ) : tab === "services" ? (
-        <ServiceSettings data={data} />
+        <Deferred>
+          <ServiceSettings data={data} />
+        </Deferred>
       ) : (
-        <TemplateSettings data={data} />
+        <Deferred>
+          <TemplateSettings data={data} />
+        </Deferred>
       )}
     </>
   );

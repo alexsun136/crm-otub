@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { CrmData } from "@/lib/crm-types";
-import { EmployeeDialog } from "@/components/crm/views";
+import { EmployeeDialog } from "@/components/crm/employees";
 
 const mocks = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock("@tanstack/react-start", async (importOriginal) => ({
