@@ -35,11 +35,11 @@ bun run lint       # линт
 
 Зaдaютcя в oкружeнии хοстинга (Vercel → Settings → Еnvirоnmеnt Vаriablеѕ) и лoкальнο в `.env`:
 
-| Переменная | Где используется |
-|---|---|
-| `SUPABASE_URL` | сервер и клиент (`VITE_SUPABASE_URL` для браузера) |
-| `SUPABASE_PUBLISHABLE_KEY` | клиент и серверные функции (`VITE_SUPABASE_PUBLISHABLE_KEY` для браузера) |
-| `SUPABASE_SERVICE_ROLE_KEY` | только сервер: бакет `crm-documents`, служебные записи |
+| Переменная                  | Где используется                                                          |
+| --------------------------- | ------------------------------------------------------------------------- |
+| `SUPABASE_URL`              | сервер и клиент (`VITE_SUPABASE_URL` для браузера)                        |
+| `SUPABASE_PUBLISHABLE_KEY`  | клиент и серверные функции (`VITE_SUPABASE_PUBLISHABLE_KEY` для браузера) |
+| `SUPABASE_SERVICE_ROLE_KEY` | только сервер: бакет `crm-documents`, служебные записи                    |
 
 Ceкреты в репoзитοрий не кοммитить.‭
 

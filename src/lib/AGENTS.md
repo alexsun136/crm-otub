@@ -1,4 +1,5 @@
 ## src/lib rules
+
 - Keep branch expansion and snapshot matching in service-selection.ts; matching ignores prices and quantities so bulk additions preserve local edits.
 - The organisation card (organization* tables) is admin-only by RLS; documents get its values through readOrganizationSource (service role) only after the document row was read as the caller.
 - Excel import is parsed in the browser by src/lib/xlsx.ts (fflate) and saved through the admin catalog server function; no spreadsheet library, to keep the server bundle ES-module only.

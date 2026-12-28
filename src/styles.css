@@ -73,15 +73,15 @@
 }
 
 :root {
-  --button-primary: #F0831F;
+  --button-primary: #f0831f;
   --button-primary-hover: color-mix(in srgb, var(--button-primary) 88%, white);
-  --button-primary-foreground: #FFFFFF;
+  --button-primary-foreground: #ffffff;
   --auth-brand: oklch(0.4 0.13 259);
   --auth-brand-foreground: oklch(1 0 0);
   --auth-accent: oklch(0.7170458837 0.1665310391 55.81576684);
   --auth-card: oklch(1 0 0);
   --radius: 0.5rem;
-  --background: #F4F6F9;
+  --background: #f4f6f9;
   --foreground: #000000;
   --card: oklch(1 0 0);
   --card-foreground: #000000;
@@ -3294,32 +3294,142 @@ fieldset.form-grid {
   gap: 14px;
   background: var(--card);
 }
-.service-selection-search { display: flex; align-items: center; gap: 10px; }
-.framework-group { background: var(--accent); font-size: 13px; font-weight: 600; padding: 10px 12px; margin: 10px 0; }
-.service-selection-body { display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: 0; height: min(580px, 55dvh); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-.service-selection-directions { overflow: auto; padding: 10px; border-right: 1px solid var(--border); background: var(--background); }
-.service-selection-direction { display: flex; align-items: center; gap: 9px; margin-top: 6px; }
-.service-selection-direction.child { margin-left: 18px; }
-.service-selection-filter { min-width: 0; flex: 1; text-align: left; padding: 8px; border-radius: 5px; font-size: 12px; overflow-wrap: anywhere; cursor: pointer; }
-.service-selection-filter[aria-pressed="true"] { background: var(--accent); box-shadow: inset 3px 0 var(--primary); }
-.service-selection-filter small { display: block; margin-top: 4px; }
-.service-selection-results { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.service-selection-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px; border-bottom: 1px solid var(--border); font-size: 12px; }
-.service-selection-list { flex: 1; overflow: auto; min-height: 0; }
-.service-selection-list > p { padding: 16px; }
-.service-selection-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 14px; border-bottom: 1px solid var(--border); cursor: pointer; }
-.service-selection-row:hover { background: var(--accent); }
-.service-selection-row strong { display: block; font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
-.service-selection-row small { display: block; margin-top: 6px; font-size: 11px; }
-.service-selection-row b { font-size: 12px; font-weight: 500; white-space: nowrap; }
-.service-selection-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
-.service-selection-footer > span { margin-right: auto; font-size: 13px; font-weight: 600; }
+.service-selection-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.framework-group {
+  background: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 10px 12px;
+  margin: 10px 0;
+}
+.service-selection-body {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  min-height: 0;
+  height: min(580px, 55dvh);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.service-selection-directions {
+  overflow: auto;
+  padding: 10px;
+  border-right: 1px solid var(--border);
+  background: var(--background);
+}
+.service-selection-direction {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 6px;
+}
+.service-selection-direction.child {
+  margin-left: 18px;
+}
+.service-selection-filter {
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+  padding: 8px;
+  border-radius: 5px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.service-selection-filter[aria-pressed="true"] {
+  background: var(--accent);
+  box-shadow: inset 3px 0 var(--primary);
+}
+.service-selection-filter small {
+  display: block;
+  margin-top: 4px;
+}
+.service-selection-results {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.service-selection-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.service-selection-list {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+}
+.service-selection-list > p {
+  padding: 16px;
+}
+.service-selection-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
+  padding: 14px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+.service-selection-row:hover {
+  background: var(--accent);
+}
+.service-selection-row strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.service-selection-row small {
+  display: block;
+  margin-top: 6px;
+  font-size: 11px;
+}
+.service-selection-row b {
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.service-selection-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.service-selection-footer > span {
+  margin-right: auto;
+  font-size: 13px;
+  font-weight: 600;
+}
 @media (max-width: 700px) {
-  .service-selection-dialog { padding: 16px; gap: 10px; }
-  .service-selection-body { grid-template-columns: 1fr; height: 58dvh; grid-template-rows: minmax(80px, 150px) minmax(0, 1fr); }
-  .service-selection-directions { border-right: 0; border-bottom: 1px solid var(--border); }
-  .service-selection-row { grid-template-columns: 16px minmax(0, 1fr); }
-  .service-selection-row b { grid-column: 2; }
+  .service-selection-dialog {
+    padding: 16px;
+    gap: 10px;
+  }
+  .service-selection-body {
+    grid-template-columns: 1fr;
+    height: 58dvh;
+    grid-template-rows: minmax(80px, 150px) minmax(0, 1fr);
+  }
+  .service-selection-directions {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .service-selection-row {
+    grid-template-columns: 16px minmax(0, 1fr);
+  }
+  .service-selection-row b {
+    grid-column: 2;
+  }
 }
 
 /* Список сотрудников: строки таблицы и карточка доступа */
@@ -3353,12 +3463,24 @@ fieldset.form-grid {
   font-size: 13px;
   font-weight: 700;
 }
-.employee-avatar.tone-1 { background: #2f6fbe; }
-.employee-avatar.tone-2 { background: #b91c1c; }
-.employee-avatar.tone-3 { background: #7e22ce; }
-.employee-avatar.tone-4 { background: #0f766e; }
-.employee-avatar.tone-5 { background: #15803d; }
-.employee-avatar.tone-6 { background: #475569; }
+.employee-avatar.tone-1 {
+  background: #2f6fbe;
+}
+.employee-avatar.tone-2 {
+  background: #b91c1c;
+}
+.employee-avatar.tone-3 {
+  background: #7e22ce;
+}
+.employee-avatar.tone-4 {
+  background: #0f766e;
+}
+.employee-avatar.tone-5 {
+  background: #15803d;
+}
+.employee-avatar.tone-6 {
+  background: #475569;
+}
 .employee-table a {
   color: var(--brand-blue);
 }
@@ -3377,8 +3499,12 @@ fieldset.form-grid {
   font-weight: 700;
   white-space: nowrap;
 }
-.employee-status.active { background: #16a34a; }
-.employee-status.blocked { background: #94a3b8; }
+.employee-status.active {
+  background: #16a34a;
+}
+.employee-status.blocked {
+  background: #94a3b8;
+}
 .employee-access-row {
   display: flex;
   align-items: center;

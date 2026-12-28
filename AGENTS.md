@@ -1,4 +1,5 @@
 <!-- LOVABLE:BEGIN -->
+
 > [!IMPORTANT]
 > This project is connected to [Lovable](https://lovable.dev). Avoid rewriting
 > published git history — force pushing, or rebasing/amending/squashing commits
@@ -27,9 +28,11 @@ use the editor.
   `LOVABLE_API_KEY`. When Lovable does not provide one, users can bring their
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
+
 <!-- LOVABLE:END -->
 
 ## CRM architecture
+
 - Keep CRM entity reads and writes in authenticated server functions with database RLS; every CRM page lives under src/routes/_authenticated (client-only gate, shell rendered there) and only /auth and /reset-password are public — there is no guest or demo view, and anon has no table access beyond the logo.
 - Store one-to-one profile fields in profiles and privileges exclusively in user_roles; public sign-up stays disabled and accounts are created only by an admin server function (service-role client after a has_role check); the auth trigger creates the profile, directory entry and manager role, and only an existing admin promotes others (no self-service first admin).
 - Sign-in is e-mail and password only; social providers stay disabled. New employees are invited by e-mail and set their own password on /reset-password?setup=1, so no password passes through an admin.

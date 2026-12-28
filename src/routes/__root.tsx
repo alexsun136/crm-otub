@@ -81,17 +81,30 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "CRM · Управление Безопасности" },
-      { name: "description", content: "CRM учебного центра «Управление Безопасности»: контрагенты, обучение, сделки и задачи." },
+      {
+        name: "description",
+        content:
+          "CRM учебного центра «Управление Безопасности»: контрагенты, обучение, сделки и задачи.",
+      },
       { name: "author", content: "Учебный центр «Управление Безопасности»" },
       { property: "og:title", content: "CRM · Управление Безопасности" },
-      { property: "og:description", content: "Рабочее пространство учебного центра «Управление Безопасности»." },
+      {
+        property: "og:description",
+        content: "Рабочее пространство учебного центра «Управление Безопасности».",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" },
+      {
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap",
+      },
       // Carlito has the metrics of Calibri: document previews use it when Calibri is not installed.
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Carlito:ital,wght@0,400;0,700;1,400;1,700&display=swap" },
+      {
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=Carlito:ital,wght@0,400;0,700;1,400;1,700&display=swap",
+      },
       {
         rel: "stylesheet",
         href: appCss,
@@ -124,7 +137,11 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <CrmAuthProvider><CrmStoreProvider><Outlet /></CrmStoreProvider></CrmAuthProvider>
+      <CrmAuthProvider>
+        <CrmStoreProvider>
+          <Outlet />
+        </CrmStoreProvider>
+      </CrmAuthProvider>
       <Toaster richColors position="bottom-right" />
     </QueryClientProvider>
   );
