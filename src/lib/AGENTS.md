@@ -1,22 +1,20 @@
-## src/lib rules
+## Правила src/lib
 
-- Keep branch expansion and snapshot matching in service-selection.ts; matching ignores prices and quantities so bulk additions preserve local edits.
-- The organisation card (organization* tables) is admin-only by RLS; documents get its values through readOrganizationSource (service role) only after the document row was read as the caller.
-- Excel import is parsed in the browser by src/lib/xlsx.ts (fflate) and saved through the admin catalog server function; no spreadsheet library, to keep the server bundle ES-module only.
-- The client form suggests genitive forms from src/lib/declension.ts and overwrites a dependent field only while it still holds the previous suggestion, so manual corrections survive.
-- Document templates are .docx files filled by src/lib/docx-template.ts (fflate, pure) on the server; the browser uses the same module only to validate an upload, so one variable catalog serves both and no Word library enters the server bundle.
-- Each generation inserts a document_files row (version, template version, data snapshot) and a new stored file; nothing rewrites an issued file, so later edits to cards, services or templates cannot change it.
-- Proposal and contract numbers come from a database trigger with a per-year counter per kind and are frozen on update; app code never composes a document number.
-- A document preview is the template filled in the browser (same docx-template module) and drawn by src/vendor/docx-preview.js inside a shadow root; the server only returns the values and a signed template link, so no preview file is stored and the Word renderer never enters the server bundle.
-- A contract is a documents row; its agreements, invoices and uploaded files are child tables whose row rules follow the contract, read and deleted through the caller's session; a contract_files row is inserted only by server code (employees have no insert or update right) and its path must sit under contracts/<document id>/, because that path is later signed and removed with the service role.
-- Proposal, contract and agreement files are all built by storeGeneratedFile from values computed in a pure module (proposal.ts, contract.ts); a new document kind adds its values there, not a second generator.
-- Contract values start from every catalog variable set to an empty string, so a variable of another document kind never stays in the text as {{…}}.
-- Customer signer abbreviations are derived in contract.ts from the same full name as signer.full_name, with initials before the surname; do not change the surname-first client-card formatter.
-- Statuses of proposals and contracts are separate directory kinds (document_status, contract_status), checked per document kind in the database trigger.
-- Signature and stamp pictures live in the private crm-documents bucket under facsimile/ and are put into a file only by the server, after requireFacsimile (admin role, or the facsimile mark on the caller's user_roles row read as the caller); the mark is never read from the browser's copy of the roles.
-- A picture variable (image: true in the variable catalog) is filled by fillDocx from TemplateImage bytes and is blank without them; it never hides its paragraph and cannot be a required variable, so a document looks the same with and without the pictures.
-- A generated file marked facsimile is signed for download only after requireFacsimile, because the pictures can be extracted from it; an uploaded picture must pass isCompletePng before it replaces the stored one.
-
-- Framework positions store catalog direction and service order as snapshots validated by framework_service_directions; framework-groups.ts supplies a single ordered group per name for the UI and Word rows.
-
-- Procurement contracts use documents.kind = «Контракт» and reuse contract children and access rules; tender.ts owns their fields and status mapping to keep them separate from generated agreements.
+- Развёртка веток и сопоставление со снимком — в `service-selection.ts`; сопоставление не учитывает цены и количество, чтобы массовое добавление сохраняло локальные правки.
+- Карточка организации (таблицы `organization*`) закрыта RLS только для администратора; документы получают её значения через `readOrganizationSource` (service-role) только после того, как строка документа прочитана под сессией вызывающего.
+- Импорт Excel парсится в браузере `src/lib/xlsx.ts` (fflate) и сохраняется через серверную функцию каталога администратора; библиотек для таблиц нет — серверный бандл остаётся только ES-модулями.
+- Форма клиента подставляет родительный падеж из `src/lib/declension.ts` и перезаписывает зависимое поле, только пока в нём предыдущая подсказка, — ручные правки сохраняются.
+- Шаблоны документов — файлы `.docx`, которые заполняет `src/lib/docx-template.ts` (fflate, чистый) на сервере; браузер использует тот же модуль только для проверки загрузки. Один каталог переменных на всё, и Word-библиотека не попадает в серверный бандл.
+- Каждая генерация вставляет строку `document_files` (версия, версия шаблона, снимок данных) и новый файл в Storage; выданный файл никогда не перезаписывается, поэтому правки карточек, услуг или шаблонов не меняют уже выставленный документ.
+- Номера КП и договоров выдаёт триггер БД со счётчиком за год по виду и замораживает при обновлении; код приложения номер документа не собирает.
+- Просмотр документа — шаблон, заполненный в браузере (тот же `docx-template`) и отрисованный `src/vendor/docx-preview.js` в shadow root; сервер отдаёт только значения и подписанную ссылку на шаблон, поэтому файл превью не хранится и Word-рендерер не попадает в серверный бандл.
+- Договор — это строка `documents`; допсоглашения, счета и загруженные файлы — дочерние таблицы, чьи правила следуют договору и читаются/удаляются под сессией вызывающего. Строку `contract_files` вставляет только серверный код (у сотрудников нет права на insert/update), а её путь обязан лежать в `contracts/<document id>/`, потому что по этому пути файл потом подписывается и удаляется сервисной ролью.
+- Файлы КП, договоров и допсоглашений строит `storeGeneratedFile` из значений, посчитанных в чистом модуле (`proposal.ts`, `contract.ts`); новый вид документа добавляет значения туда, а не второй генератор.
+- Значения договора начинаются с каждой переменной каталога, равной пустой строке, чтобы переменная другого вида документа не осталась в тексте как `{{…}}`.
+- Сокращения ФИО заказчика выводятся в `contract.ts` из того же полного имени, что `signer.full_name`, инициалы перед фамилией; форматтер карточки клиента (фамилия вперёд) не менять.
+- Статусы КП и договоров — отдельные виды справочника (`document_status`, `contract_status`), проверяются по виду документа в триггере БД.
+- Картинки подписи и печати — в приватном бакете `crm-documents` под `facsimile/`; в файл их вставляет только сервер после `requireFacsimile` (роль admin или отметка `facsimile` в `user_roles` вызывающего, прочитанная под его сессией). Отметка никогда не берётся из браузерной копии ролей.
+- Переменную-картинку (`image: true` в каталоге переменных) заполняет `fillDocx` из байтов `TemplateImage`, без них — пусто; абзац она не скрывает и не может быть обязательной, чтобы документ выглядел одинаково с картинками и без.
+- Скачать сгенерированный файл с отметкой `facsimile` можно только после `requireFacsimile`, потому что картинки из него можно извлечь; загружаемая картинка должна пройти `isCompletePng`, прежде чем заменит сохранённую.
+- Позиции рамочного договора хранят снимок направления и порядка услуги из справочника, проверяемый `framework_service_directions`; `framework-groups.ts` даёт одну упорядоченную группу на название для интерфейса и строк Word.
+- Контракты (закупки) используют `documents.kind = «Контракт»` и переиспользуют дочерние таблицы и правила доступа договора; поля и отображение статусов — в `tender.ts`, чтобы не смешивать их с генерируемыми допсоглашениями.

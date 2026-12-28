@@ -1,60 +1,46 @@
-<!-- LOVABLE:BEGIN -->
+# AGENTS.md
 
-> [!IMPORTANT]
-> This project is connected to [Lovable](https://lovable.dev). Avoid rewriting
-> published git history — force pushing, or rebasing/amending/squashing commits
-> that are already pushed — as it rewrites history on Lovable's side and the
-> user will likely lose their project history.
->
-> Commits you push to the connected branch sync back to Lovable and show up in
-> the editor, so keep the branch in a working state.
+Правила для AI-агентов и разработчиков. Актуально на 28.12.2026.
 
-## What Lovable manages
+Проект больше не связан с Lovable: код, схема БД и деплой ведутся вручную из этого репозитория.
 
-Rules outside this block are the project's own. Change the pieces below in
-Lovable, not by hand. With the [Lovable MCP](https://mcp.lovable.dev)
-connected, `send_message` asks Lovable to do it; otherwise ask the user to
-use the editor.
+## Разработка
 
-- **Database.** Do not add or edit `supabase/migrations/` or `drizzle/`.
-  Ask Lovable to change the schema.
-- **Generated files.** Do not edit a file whose header says it is automatically
-  generated.
-- **AI gateway.** Keep model calls on Lovable's gateway, and keep
-  `LOVABLE_API_KEY` out of browser code.
-- **Connectors.** Lovable provides native connectors. `list_connectors` shows
-  which are enabled; `add_connector` only returns the dashboard link. When a
-  connector is enabled, calls go through the connector gateway and need
-  `LOVABLE_API_KEY`. When Lovable does not provide one, users can bring their
-  own key and store it in Secrets.
-- **Secrets.** Lovable manages them. Do not put secret values in the repo.
+- Пакетный менеджер — Bun 1.5 (`bun.lock`, `bunfig.toml`); Node.js >= 22 (`engines` в `package.json`). CI — bun 1.5 + node 22.
+- Команды: `bun run dev`, `bun run build`, `bun run lint`, `bun run typecheck`, `bun run test`, `bun run format`, `bun run format:check`.
+- Форматирование — Prettier (`.prettierrc`, `.prettierignore`). `src/vendor/**` и сгенерированный `src/integrations/supabase/types.ts` не форматируются; `src/vendor` также исключён из ESLint.
+- `src/routeTree.gen.ts` генерирует TanStack Router — руками не редактировать.
+- CI (`.github/workflows/ci.yml`) на push в `main` и в PR запускает lint, format:check, typecheck, test, build. Все проверки должны быть зелёными.
+- Тесты — Vitest + Testing Library, `src/test/**/*.test.{ts,tsx}`. Новые правила и исправления багов закрывать тестами.
+- Миграции БД: новая миграция — `deploy/migrations/YYYY-MM-DD_<тема>.sql`, применяется вручную в Supabase SQL Editor. В том же изменении обновлять `deploy/supabase_setup.sql`, чтобы установочная схема не отставала от прод-схемы.
+- Секреты — только в переменных окружения (Vercel / локальный `.env`; пример — `.env.example`). `.env` в git не коммитить.
+- `import.meta.env` — только для `VITE_*` (значения попадают в браузерный бандл); на сервере — `process.env`.
 
-<!-- LOVABLE:END -->
+## Архитектура CRM
 
-## CRM architecture
+- Чтение и запись сущностей CRM — только через аутентифицированные серверные функции и RLS в БД. Все страницы CRM живут в `src/routes/_authenticated` (гейт только на клиенте, оболочка рендерится там), публичны только `/auth` и `/reset-password`. Гостевого или демо-режима нет; у anon нет доступа к таблицам, кроме логотипа.
+- Личные поля профиля хранятся в `profiles`, привилегии — исключительно в `user_roles`. Публичная регистрация отключена, учётные записи создаёт только серверная функция администратора (service-role клиент после проверки `has_role`); триггер auth создаёт профиль, запись справочника и роль `manager`, а повышать других может только существующий администратор (самоназначения первого админа нет).
+- Вход — только почта и пароль, соцпровайдеры отключены. Новых сотрудников приглашают письмом, пароль они задают сами на `/reset-password?setup=1`, поэтому пароль не проходит через администратора.
+- `readCrm` отказывает вызывающему, для которого `crm_is_active()` = false, а стор разлогинивает этот браузер: действующий токен заблокированного сотрудника не должен держать сессию.
+- Владение записью обеспечивается триггерами БД, а не только серверными функциями: владелец записи выводится из ответственного сотрудника, дочерние строки наследуют владельца клиента, строки ролей нельзя править себе или оставлять систему без администратора — прямой вызов API должен упираться в те же правила.
+- Серверные функции возвращают пользователю понятные русские ошибки через `friendlyError`, технический текст логируется только на сервере.
+- Позиции документа хранятся JSON-массивом в самом документе, суммы пересчитываются триггером БД; позиции разделяют жизненный цикл и права родительского документа.
+- Один корневой подписчик на auth и один провайдер запросов CRM; смена личности инвалидирует роутер и кэш, не перезапрашивая защищённые данные при выходе.
+- Общая оболочка CRM, формы и вью разделов живут вне файлов маршрутов; листовые маршруты владеют только метаданными и рендерят нужный вью.
+- Юридический адрес и организаций, и ИП — всегда `clients.address` (валидация, формы, карточки), чтобы сохранённое значение шло по одному пути подстановки в документы.
+- Логотип приложения хранится как data URL в однострочной таблице `app_settings`, менять его может только администратор через серверную функцию; публичные бакеты Storage в этом проекте заблокированы.
+- Справочник услуг: двухуровневые направления (`parent_id`) → услуги, характеристики — JSON. Позиции документов копируют поля услуги, поэтому правка справочника не меняет уже выставленные документы. Признак «обучение» у направления (наследуется от родителя) определяет вид карточки в триггере БД — часы и выдаваемые документы подделать нельзя.
+- Физлицо — одна строка `contacts`, связанная с клиентами через `client_contacts` (должность, признак основного и статус связи — на связке); контакт, созданный из клиента-физлица, зеркалит имя, телефоны и почту этого клиента триггером БД, чтобы общие данные не расходились между карточками.
+- Поиск дублей клиентов — серверная функция на service-role клиенте после аутентификации, с чистой функцией `duplicateClients`; менеджера предупреждают и о карточках, которые он не может открыть, а возвращаются только номер, название и ответственный сотрудник.
+- Вложения клиента — в приватном бакете `client-files` по пути `<client id>/<uuid>`; загрузка, подписанная ссылка на скачивание и удаление — только через серверные функции; политики Storage повторяют доступ к строке клиента.
+- Каждая таблица и политика Storage закрыты restrictive-политикой на `public.crm_is_active()`, и в серверном коде её проверяют перед любым чтением через service-role: токен заблокированного сотрудника остаётся валидным, поэтому одной блокировки для отсечения доступа недостаточно.
+- В коде приложения — только ES-модули; CommonJS-пакет копируется в `src/vendor` как ES-модуль: импорт CommonJS в код приложения роняет серверный бандл при старте («__commonJSMin is not a function»).
+- Контактные лица из формы нового клиента сохраняются после клиента той же серверной функцией, что и в карточке, по одному вызову на человека; ошибка контакта показывается пользователю и не откатывает созданную карточку.
+- Шаблоны и сгенерированные файлы — в приватном бакете `crm-documents` без политик Storage: до него дотягиваются только серверные функции через service-role, после чтения строки шаблона или документа под сессией вызывающего.
+- Скачивание из Storage — через `saveFile`: файл забирается в браузере и сохраняется под своим именем, потому что скачивание по подписанной ссылке ломает кириллические имена.
+- Окно договора: основные действия — в шапке, документ — в прокручиваемом просмотрщике; зум — проп `DocumentSheet` (fit по первой странице), другие просмотрщики документов переиспользуют его, а не масштабируют сами.
+- Все даты в формах — компонент `DateField` (ввод ДД.ММ.ГГГГ, значение ГГГГ-ММ-ДД), никаких нативных date-input: одинаковый вид и валидация на всех устройствах.
+- Триггер документов проверяет и замораживает `documents.contract_type`; рамочный договор хранит количество 0 и сумму 0, поэтому расчёты ветвятся по виду, а не по числам.
+- Массовый выбор услуг в формах документов — через общий `ServiceSelection`, чтобы поведение было одинаковым.
 
-- Keep CRM entity reads and writes in authenticated server functions with database RLS; every CRM page lives under src/routes/_authenticated (client-only gate, shell rendered there) and only /auth and /reset-password are public — there is no guest or demo view, and anon has no table access beyond the logo.
-- Store one-to-one profile fields in profiles and privileges exclusively in user_roles; public sign-up stays disabled and accounts are created only by an admin server function (service-role client after a has_role check); the auth trigger creates the profile, directory entry and manager role, and only an existing admin promotes others (no self-service first admin).
-- Sign-in is e-mail and password only; social providers stay disabled. New employees are invited by e-mail and set their own password on /reset-password?setup=1, so no password passes through an admin.
-- readCrm refuses a caller for whom crm_is_active() is false and the store signs that browser out: a blocked employee's still-valid token must not keep a session open.
-- Enforce ownership in database triggers, not only in server functions: the record owner is derived from the responsible employee, child rows inherit the client's owner, and role rows cannot be self-edited or leave the app without an admin — direct API calls must hit the same rules.
-- Server functions return Russian, user-actionable errors through friendlyError and log the technical text server-side only.
-- Persist document positions as JSON on the document and recompute totals in a database trigger; positions share their parent document's lifecycle and access rules.
-- Use a single root auth subscriber and CRM query provider; identity transitions invalidate the router and cache without refetching protected data on sign-out.
-- Keep the shared CRM shell, forms and section views outside route files; leaf routes own their metadata and render the appropriate view.
-- Use clients.address for the legal address of both organisations and entrepreneurs in validation, forms and cards, so the saved value follows the same document substitution path.
-- Store the app logo as a data URL in the single-row app_settings table, changed only by admins via a server function; public storage buckets are blocked in this workspace.
-- Service catalog: two-level directions (parent_id) → services, characteristics as JSON; document positions copy service fields, so catalog edits never change issued documents. A direction's training flag (inherited from its parent) decides the card kind in the database trigger, so hours and issued documents cannot be forged.
-- Keep a person as one contacts row linked to clients through client_contacts (position, primary mark and link status live on the link); a contact made from a person-client mirrors that client's name, phones and e-mail via a database trigger, so shared data cannot drift between cards.
-- Search for duplicate clients in a server function with the service-role client after auth, applying the pure duplicateClients rule; a manager must be warned about cards they cannot read, and only the number, title and responsible employee are returned.
-- Client attachments live in the private client-files bucket under <client id>/<uuid> and are uploaded, signed for download and deleted only through server functions; storage policies follow access to the client row.
-- Gate every table and storage policy on public.crm_is_active() (restrictive policy per table) and call it before any service-role read in server code; a blocked employee's session token stays valid, so the ban alone does not cut access.
-- Import only ES-module packages from app code; a CommonJS-only package is copied into src/vendor as an ES module, because a CommonJS import in app code makes the published server bundle crash on start ("__commonJSMin is not a function").
-- Contact persons entered in the new-client form are saved after the client through the same contact server function the card uses, one call per person; a failed contact is reported to the user and never rolls back the created card.
-- Templates and generated files live in the private crm-documents bucket with no storage policies: only server functions reach it with the service role, after reading the template or document row through the caller's session.
-- Downloads from storage are fetched and saved in the browser under the stored file name (saveFile), because a signed-link download mangles Cyrillic names.
-- The contract window keeps its main actions in the header and the document in a scrolling viewer; zoom is a DocumentSheet prop (fit follows the first page), so other document previews can reuse it instead of scaling on their own.
-- Every form date is the DateField component (typed ДД.ММ.ГГГГ, value ГГГГ-ММ-ДД), never a native date input: one look and validation on every device.
-- The documents trigger validates and freezes documents.contract_type; a framework contract stores quantity 0 and total 0, so sums branch on the kind, not the numbers.
-
-- Share ServiceSelection in document forms to keep bulk selection consistent.
+Правила доменной логики (`src/lib`) — в [`src/lib/AGENTS.md`](src/lib/AGENTS.md).
