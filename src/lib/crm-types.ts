@@ -92,4 +92,39 @@ export type CrmData = {
   profile: Profile | null;
   roles: { user_id: string; role: Role; facsimile: boolean }[];
   userId: string | null;
+  /** Разделы, которые не удалось загрузить с сервера: страница работает без них и предупреждает. */
+  warnings?: string[];
 };
+/** Части CRM: грузятся и обновляются по отдельности — сохранение перезагружает только затронутое. */
+export const crmParts = [
+  "core",
+  "work",
+  "overview",
+  "clients",
+  "documents",
+  "requests",
+  "organization",
+] as const;
+export type CrmPart = (typeof crmParts)[number];
+export type CrmPartData = {
+  core: Pick<
+    CrmData,
+    "directories" | "serviceDirections" | "services" | "employees" | "profile" | "roles" | "userId"
+  >;
+  work: Pick<CrmData, "deals" | "tasks">;
+  overview: Pick<CrmData, "overview">;
+  clients: Pick<CrmData, "clients" | "contacts" | "interactions" | "clientContacts" | "files">;
+  documents: Pick<
+    CrmData,
+    "documents" | "templates" | "documentFiles" | "addenda" | "invoices" | "contractFiles"
+  >;
+  requests: Pick<CrmData, "requests" | "requestServices">;
+  organization: Pick<
+    CrmData,
+    "organization" | "organizationAccounts" | "organizationLicenses" | "licenseFiles"
+  >;
+};
+/** Ответ сервера по одной части: свои поля и список того, что не загрузилось. */
+export type CrmPartPayload = {
+  [P in CrmPart]: { part: P; data: CrmPartData[P]; warnings: string[] };
+}[CrmPart];

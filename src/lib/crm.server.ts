@@ -2,23 +2,21 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import type { z } from "zod";
 import type {
-  CrmData,
-  DirectoryEntry,
+  CrmPart,
+  CrmPartPayload,
   DirectoryKind,
   DuplicateMatch,
+  Organization,
   Overview,
-  Service,
-  ServiceDirection,
+  Profile,
 } from "./crm-types";
+import type { Request, RequestService } from "./requests";
 import {
   accessClosed,
   canAccess,
-  directoryBehaviorValues,
-  directoryValueByBehavior,
   duplicateClients,
   friendlyError,
   loadFailed,
-  todayDate,
   type DuplicateProbe,
   type clientSchema,
   type contactActionSchema,
@@ -39,99 +37,6 @@ import {
   missingContractData,
   type TemplateCategory,
 } from "./contract";
-
-const demoDirectorySeed: ReadonlyArray<readonly [DirectoryKind, string, number, string | null]> = [
-  ["client_status", "Новый", 10, null],
-  ["client_status", "В работе", 20, null],
-  ["client_status", "Активный", 30, "active"],
-  ["client_status", "Неактивный", 40, null],
-  ["deal_stage", "Новая заявка", 10, null],
-  ["deal_stage", "Переговоры", 20, null],
-  ["deal_stage", "Предложение", 30, null],
-  ["deal_stage", "Договор", 40, null],
-  ["deal_stage", "Успешно", 50, "won"],
-  ["deal_stage", "Отказ", 60, "lost"],
-  ["task_status", "Новая", 10, null],
-  ["task_status", "В работе", 20, null],
-  ["task_status", "Выполнена", 30, "completed"],
-  ["document_status", "Черновик", 10, null],
-  ["document_status", "Подготовлено", 20, null],
-  ["document_status", "Отправлено клиенту", 30, null],
-  ["document_status", "Согласовано", 40, null],
-  ["document_status", "Отклонено", 50, null],
-  ["client_source", "Сайт", 10, null],
-  ["client_source", "Входящий звонок", 20, null],
-  ["client_source", "Рекомендация", 30, null],
-  ["client_source", "Выставка", 40, null],
-  ["client_source", "Другое", 50, null],
-];
-const demoDirectories: DirectoryEntry[] = demoDirectorySeed.map(
-  ([kind, value, position, behavior], index) => ({
-    id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
-    kind,
-    value,
-    position,
-    behavior,
-  }),
-);
-
-const demoStamp = "2026-01-12T09:00:00.000Z";
-const demoDirectionId = (index: number) =>
-  `00000000-0000-4000-9000-${String(index).padStart(12, "0")}`;
-const demoServiceDirections: ServiceDirection[] = ["Обучение", "Охрана труда", "Экология"].map(
-  (name, index) => ({
-    id: demoDirectionId(index + 1),
-    number: index + 1,
-    name,
-    description: "",
-    status: "active",
-    parent_id: null,
-    training: index === 0,
-    created_at: demoStamp,
-    updated_at: demoStamp,
-  }),
-);
-const demoServiceSeed: ReadonlyArray<
-  readonly [number, "training" | "other", string, number, number | null, string[]]
-> = [
-  [
-    1,
-    "training",
-    "Обучение по охране труда (программа А)",
-    2500,
-    16,
-    ["Протокол проверки знания требований ОТ"],
-  ],
-  [
-    1,
-    "training",
-    "Пожарная безопасность для руководителей",
-    3500,
-    72,
-    ["Удостоверение о повышении квалификации"],
-  ],
-  [2, "other", "Оценка профессиональных рисков", 30000, null, []],
-  [3, "other", "Разработка паспорта отходов", 12000, null, []],
-];
-const demoServices: Service[] = demoServiceSeed.map(
-  ([direction, kind, name, price, hours, issued], index) => ({
-    id: `00000000-0000-4000-a000-${String(index + 1).padStart(12, "0")}`,
-    number: index + 1,
-    direction_id: demoDirectionId(direction),
-    kind,
-    name,
-    description: "",
-    price,
-    currency: "Рубль",
-    unit: kind === "training" ? "Человек" : "Услуга",
-    hours,
-    issued_documents: issued,
-    characteristics: [],
-    status: "active",
-    created_at: demoStamp,
-    updated_at: demoStamp,
-  }),
-);
 
 export async function requireAdmin(db: SupabaseClient<Database>, userId: string) {
   const r = await db.rpc("has_role", { _user_id: userId, _role: "admin" });
@@ -179,63 +84,104 @@ export function publicClient() {
     },
   });
 }
-function makeDemoOverview(
-  clients: CrmData["clients"],
-  deals: CrmData["deals"],
-  tasks: CrmData["tasks"],
-  documents: CrmData["documents"],
-): Overview {
-  const activeStatus = directoryValueByBehavior(
-    demoDirectories,
-    "client_status",
-    "active",
-    "Активный",
-  );
-  const closedStages = directoryBehaviorValues(demoDirectories, "deal_stage", ["won", "lost"]);
-  const completedStatus = directoryValueByBehavior(
-    demoDirectories,
-    "task_status",
-    "completed",
-    "Выполнена",
-  );
-  const openDeals = deals.filter((deal) => !closedStages.includes(deal.stage));
-  const openTasks = tasks.filter((task) => task.status !== completedStatus);
-  const today = todayDate();
-  return {
-    active_clients: clients.filter((client) => client.status === activeStatus).length,
-    open_deals: openDeals.length,
-    open_amount: openDeals.reduce((sum, deal) => sum + deal.amount, 0),
-    today_tasks: openTasks.filter((task) => task.due_date === today).length,
-    overdue_tasks: openTasks.filter((task) => task.due_date < today).length,
-    clients_count: clients.length,
-    documents_count: documents.length,
-  };
-}
-
-export async function readCrm(
+/**
+ * Одна часть CRM. Страница запрашивает части по отдельности (crmParts), поэтому сохранение
+ * перезагружает только затронутые данные, а не все двадцать с лишним выборок сразу.
+ * Внутри части выборки идут параллельно; сбой второстепенной выборки не роняет страницу:
+ * её поле приходит пустым, а в warnings попадает название раздела.
+ */
+export async function readCrmPart(
   db: SupabaseClient<Database>,
-  userId: string | null,
-): Promise<CrmData> {
+  userId: string,
+  part: CrmPart,
+): Promise<CrmPartPayload> {
   // A blocked employee may still hold a valid token: stop here so the browser ends that session.
-  if (userId) {
+  if (part === "core") {
     const active = await db.rpc("crm_is_active");
     if (active.error || active.data !== true) throw new Error(accessClosed);
   }
-  const directoriesRequest = userId
-    ? db.from("directories").select("*").order("position").limit(500)
-    : null;
-  const overviewRequest = userId ? db.rpc("crm_overview") : null;
-  const catalogRequest = userId
-    ? Promise.all([
+  const warnings: string[] = [];
+  const pick = <T>(
+    result: { data: T | null; error: { message?: string } | null },
+    label: string,
+    empty: NoInfer<T>,
+  ): T => {
+    if (result.error) {
+      console.error(`[crm] ${part}/${label} load failed`, result.error.message);
+      warnings.push(label);
+      return empty;
+    }
+    return result.data ?? empty;
+  };
+  if (part === "core") {
+    const [directories, serviceDirections, services, employees, profile, roles] = await Promise.all(
+      [
+        db.from("directories").select("*").order("position").limit(500),
         db.from("service_directions").select("*").order("number").limit(500),
         db.from("services").select("*").order("name").limit(2000),
-      ])
-    : null;
-  const filesRequest = userId
-    ? db.from("client_files").select("*").order("created_at", { ascending: false }).limit(1000)
-    : null;
-  const templatesRequest = userId
-    ? Promise.all([
+        db.from("employees").select("*").order("name").limit(200),
+        db.from("profiles").select("*").eq("id", userId).maybeSingle(),
+        db.from("user_roles").select("user_id,role,facsimile").limit(200),
+      ],
+    );
+    return {
+      part,
+      data: {
+        directories: pick(directories, "справочники", []),
+        serviceDirections: pick(serviceDirections, "направления обучения", []),
+        services: pick(services, "услуги", []),
+        employees: pick(employees, "сотрудники", []),
+        profile: pick<Profile | null>(profile, "профиль", null),
+        roles: pick(roles, "роли", []),
+        userId,
+      },
+      warnings,
+    };
+  }
+  if (part === "work") {
+    const [deals, tasks] = await Promise.all([
+      db.from("deals").select("*").order("updated_at", { ascending: false }).limit(500),
+      db.from("tasks").select("*").order("due_date").limit(500),
+    ]);
+    return {
+      part,
+      data: { deals: pick(deals, "сделки", []), tasks: pick(tasks, "задачи", []) },
+      warnings,
+    };
+  }
+  if (part === "overview") {
+    const overview = await db.rpc("crm_overview");
+    // Без сводки страница не рисуется: раздел считается не загруженным, и его можно повторить.
+    if (overview.error) {
+      console.error("[crm] overview load failed", overview.error.message);
+      throw new Error(friendlyError(overview.error, loadFailed));
+    }
+    return { part, data: { overview: overview.data as Overview }, warnings };
+  }
+  if (part === "clients") {
+    const [clients, contacts, interactions, clientContacts, files] = await Promise.all([
+      db.from("clients").select("*").order("updated_at", { ascending: false }).limit(500),
+      db.from("contacts").select("*").order("created_at", { ascending: false }).limit(500),
+      db.from("interactions").select("*").order("created_at", { ascending: false }).limit(500),
+      db.from("client_contacts").select("*").order("created_at").limit(2000),
+      db.from("client_files").select("*").order("created_at", { ascending: false }).limit(1000),
+    ]);
+    return {
+      part,
+      data: {
+        clients: pick(clients, "клиенты", []),
+        contacts: pick(contacts, "контакты", []),
+        interactions: pick(interactions, "история общения", []),
+        clientContacts: pick(clientContacts, "связи клиентов и контактов", []),
+        files: pick(files, "файлы клиентов", []),
+      },
+      warnings,
+    };
+  }
+  if (part === "documents") {
+    const [documents, templates, documentFiles, addenda, invoices, contractFiles] =
+      await Promise.all([
+        db.from("documents").select("*").order("updated_at", { ascending: false }).limit(500),
         db.from("document_templates").select("*").order("name").limit(300),
         db
           .from("document_files")
@@ -244,155 +190,58 @@ export async function readCrm(
           )
           .order("version", { ascending: false })
           .limit(3000),
-      ])
-    : null;
-  const contractRequest = userId
-    ? Promise.all([
         db.from("contract_addenda").select("*").order("number").limit(2000),
         db.from("contract_invoices").select("*").order("date", { ascending: false }).limit(3000),
         db.from("contract_files").select("*").order("created_at", { ascending: false }).limit(5000),
-        db.from("requests").select("*").order("created_at", { ascending: false }).limit(3000),
-        db.from("request_services").select("*").limit(10000),
-      ])
-    : null;
-  // Row rules return these only to an administrator; everyone else gets an empty card.
-  const organizationRequest = userId
-    ? Promise.all([
+      ]);
+    return {
+      part,
+      data: {
+        documents: pick(documents, "документы", []),
+        templates: pick(templates, "шаблоны документов", []),
+        documentFiles: pick(documentFiles, "версии документов", []),
+        addenda: pick(addenda, "допсоглашения", []),
+        invoices: pick(invoices, "счета", []),
+        contractFiles: pick(contractFiles, "файлы договоров", []),
+      },
+      warnings,
+    };
+  }
+  if (part === "requests") {
+    const [requests, requestServices] = await Promise.all([
+      db.from("requests").select("*").order("created_at", { ascending: false }).limit(3000),
+      db.from("request_services").select("*").limit(10000),
+    ]);
+    return {
+      part,
+      data: {
+        requests: pick(requests, "заявки", []) as unknown as Request[],
+        requestServices: pick(requestServices, "услуги заявок", []) as unknown as RequestService[],
+      },
+      warnings,
+    };
+  }
+  if (part === "organization") {
+    // Row rules return these only to an administrator; everyone else gets an empty card.
+    const [organization, organizationAccounts, organizationLicenses, licenseFiles] =
+      await Promise.all([
         db.from("organization").select("*").maybeSingle(),
         db.from("organization_accounts").select("*").order("created_at").limit(100),
         db.from("organization_licenses").select("*").order("created_at").limit(200),
         db.from("organization_license_files").select("*").order("created_at").limit(1000),
-      ])
-    : null;
-  const [clients, deals, tasks, documents, employees, contacts, interactions, clientContacts] =
-    await Promise.all([
-      db.from("clients").select("*").order("updated_at", { ascending: false }).limit(500),
-      db.from("deals").select("*").order("updated_at", { ascending: false }).limit(500),
-      db.from("tasks").select("*").order("due_date").limit(500),
-      db.from("documents").select("*").order("updated_at", { ascending: false }).limit(500),
-      db.from("employees").select("*").order("name").limit(200),
-      db.from("contacts").select("*").order("created_at", { ascending: false }).limit(500),
-      db.from("interactions").select("*").order("created_at", { ascending: false }).limit(500),
-      db.from("client_contacts").select("*").order("created_at").limit(2000),
-    ]);
-  const files = filesRequest ? await filesRequest : { data: [], error: null };
-  const directories = directoriesRequest
-    ? await directoriesRequest
-    : { data: demoDirectories, error: null };
-  const overview = overviewRequest
-    ? await overviewRequest
-    : {
-        data: makeDemoOverview(
-          clients.data ?? [],
-          deals.data ?? [],
-          tasks.data ?? [],
-          documents.data ?? [],
-        ),
-        error: null,
-      };
-  const [serviceDirections, services] = catalogRequest
-    ? await catalogRequest
-    : [
-        { data: demoServiceDirections, error: null },
-        { data: demoServices, error: null },
-      ];
-  const [templates, documentFiles] = templatesRequest
-    ? await templatesRequest
-    : [
-        { data: [], error: null },
-        { data: [], error: null },
-      ];
-  const [addenda, invoices, contractFiles, requests, requestServices] = contractRequest
-    ? await contractRequest
-    : [
-        { data: [], error: null },
-        { data: [], error: null },
-        { data: [], error: null },
-        { data: [], error: null },
-        { data: [], error: null },
-      ];
-  const [organization, organizationAccounts, organizationLicenses, licenseFiles] =
-    organizationRequest
-      ? await organizationRequest
-      : [
-          { data: null, error: null },
-          { data: [], error: null },
-          { data: [], error: null },
-          { data: [], error: null },
-        ];
-  for (const result of [
-    clients,
-    deals,
-    tasks,
-    documents,
-    employees,
-    contacts,
-    interactions,
-    clientContacts,
-    files,
-    directories,
-    overview,
-    serviceDirections,
-    services,
-    templates,
-    documentFiles,
-    addenda,
-    invoices,
-    contractFiles,
-    requests,
-    requestServices,
-    organization,
-    organizationAccounts,
-    organizationLicenses,
-    licenseFiles,
-  ])
-    if (result.error) {
-      console.error("[crm] load failed", result.error.message);
-      throw new Error(friendlyError(result.error, loadFailed));
-    }
-  let profile = null;
-  let roles: CrmData["roles"] = [];
-  if (userId) {
-    const [p, r] = await Promise.all([
-      db.from("profiles").select("*").eq("id", userId).single(),
-      db.from("user_roles").select("user_id,role,facsimile").limit(200),
-    ]);
-    if (p.error) {
-      console.error("[crm] profile load failed", p.error.message);
-      throw new Error(friendlyError(p.error, loadFailed));
-    }
-    profile = p.data;
-    roles = r.data ?? [];
+      ]);
+    return {
+      part,
+      data: {
+        organization: pick<Organization | null>(organization, "реквизиты организации", null),
+        organizationAccounts: pick(organizationAccounts, "счета организации", []),
+        organizationLicenses: pick(organizationLicenses, "лицензии организации", []),
+        licenseFiles: pick(licenseFiles, "файлы лицензий", []),
+      },
+      warnings,
+    };
   }
-  return {
-    clients: clients.data ?? [],
-    deals: deals.data ?? [],
-    tasks: tasks.data ?? [],
-    documents: documents.data ?? [],
-    employees: employees.data ?? [],
-    contacts: contacts.data ?? [],
-    clientContacts: clientContacts.data ?? [],
-    files: files.data ?? [],
-    interactions: interactions.data ?? [],
-    directories: directories.data ?? [],
-    serviceDirections: serviceDirections.data ?? [],
-    services: services.data ?? [],
-    templates: templates.data ?? [],
-    documentFiles: documentFiles.data ?? [],
-    addenda: addenda.data ?? [],
-    invoices: invoices.data ?? [],
-    contractFiles: contractFiles.data ?? [],
-    requests: (requests.data ?? []) as import("./requests").Request[],
-    requestServices: (requestServices.data ?? []) as import("./requests").RequestService[],
-    organization: organization.data ?? null,
-    organizationAccounts: organizationAccounts.data ?? [],
-    organizationLicenses: organizationLicenses.data ?? [],
-    licenseFiles: licenseFiles.data ?? [],
-    overview: overview.data as Overview,
-    profile,
-    roles,
-    userId,
-  };
+  throw new Error(`Неизвестный раздел CRM: ${String(part)}`);
 }
 
 export type Db = SupabaseClient<Database>;

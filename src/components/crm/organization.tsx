@@ -164,7 +164,7 @@ function FacsimileCard({ kind, data }: { kind: FacsimileKind; data: CrmData }) {
       return upload({ data: body });
     },
     onSuccess: () => {
-      refresh();
+      refresh("organization");
       toast.success("Изображение загружено");
     },
     onError: fail,
@@ -178,7 +178,7 @@ function FacsimileCard({ kind, data }: { kind: FacsimileKind; data: CrmData }) {
     },
     onSuccess: (_result, value) => {
       if (value.action === "width") kept.current = value.width;
-      refresh();
+      refresh("organization");
       toast.success(value.action === "delete" ? "Изображение удалено" : "Ширина сохранена");
     },
   });
@@ -287,7 +287,7 @@ function OrganizationForm({ data }: { data: CrmData }) {
   const mutation = useMutation({
     mutationFn: (input: OrganizationInput) => save({ data: input }),
     onSuccess: () => {
-      refresh();
+      refresh("organization");
       toast.success("Карточка организации сохранена");
     },
     onError: (e) => setError(friendlyError(e)),
@@ -462,7 +462,7 @@ function Accounts({ data }: { data: CrmData }) {
   const remove = useMutation({
     mutationFn: (id: string) => call({ data: { action: "delete", id } }),
     onSuccess: () => {
-      refresh();
+      refresh("organization");
       toast.success("Счёт удалён");
     },
     onError: (e) => toast.error(friendlyError(e)),
@@ -567,7 +567,7 @@ function AccountForm({
   const mutation = useMutation({
     mutationFn: (input: { action: "save"; account: AccountInput }) => call({ data: input }),
     onSuccess: () => {
-      refresh();
+      refresh("organization");
       toast.success("Счёт сохранён");
       onClose();
     },
@@ -681,7 +681,7 @@ function Licenses({ data }: { data: CrmData }) {
   const remove = useMutation({
     mutationFn: (id: string) => call({ data: { action: "delete", id } }),
     onSuccess: () => {
-      refresh();
+      refresh("organization");
       toast.success("Лицензия удалена");
     },
     onError: (e) => toast.error(friendlyError(e)),
@@ -698,7 +698,7 @@ function Licenses({ data }: { data: CrmData }) {
     },
     onSuccess: () => toast.success("Файлы загружены"),
     onError: (e) => toast.error(friendlyError(e)),
-    onSettled: () => refresh(),
+    onSettled: () => refresh("organization"),
   });
   const fileAction = useMutation({
     mutationFn: async (request: { action: "url" | "delete"; id: string }) => {
@@ -707,7 +707,7 @@ function Licenses({ data }: { data: CrmData }) {
     },
     onSuccess: (_r, request) => {
       if (request.action === "delete") {
-        refresh();
+        refresh("organization");
         toast.success("Файл удалён");
       }
     },
@@ -894,7 +894,7 @@ function LicenseForm({
   const mutation = useMutation({
     mutationFn: (input: { action: "save"; license: LicenseInput }) => call({ data: input }),
     onSuccess: () => {
-      refresh();
+      refresh("organization");
       toast.success("Лицензия сохранена");
       onClose();
     },

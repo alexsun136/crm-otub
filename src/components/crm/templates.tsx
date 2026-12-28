@@ -76,7 +76,7 @@ export function TemplateSettings({ data }: { data: CrmData }) {
     },
     onSuccess: (_result, input) => {
       if (input.action === "delete") {
-        refresh();
+        refresh("documents");
         toast.success("Шаблон удалён");
       }
     },
@@ -239,7 +239,7 @@ function TemplateForm({
   const mutation = useMutation({
     mutationFn: (body: FormData) => save({ data: body }),
     onSuccess: () => {
-      refresh();
+      refresh("documents");
       toast.success(template ? "Шаблон сохранён" : "Шаблон создан");
       onClose();
     },

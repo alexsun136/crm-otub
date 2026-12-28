@@ -289,7 +289,7 @@ export function ClientForm({ id, onClose }: { id?: string; onClose: () => void }
       }
       // Wait for the store to include the new client before opening its card,
       // otherwise the card briefly renders its "not found" state.
-      await refresh();
+      await refresh("clients", "overview");
       toast.success(id ? "Изменения сохранены" : "Контрагент создан");
       if (result.missed)
         toast.error(

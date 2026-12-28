@@ -35,7 +35,7 @@ function EmptyBox({ title, text }: { title: string; text: string }) {
 
 /** Окно методиста: заявки всех договоров без цен — компания, программа, количество, статус и скан. */
 export function RequestsWindow() {
-  const { data } = useCrm();
+  const { data, refresh: refreshCrm } = useCrm();
   const queryClient = useQueryClient();
   const list = useServerFn(getMethodistRequests);
   const register = useServerFn(registerTrainingRequest);
@@ -51,6 +51,7 @@ export function RequestsWindow() {
       register({ data: { id: input.id, reg_number: input.number, reg_year: input.year } }),
     onSuccess: () => {
       refresh();
+      void refreshCrm("requests");
       setReg(null);
       toast.success("Заявка зарегистрирована");
     },

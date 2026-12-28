@@ -22,7 +22,7 @@ import {
   seesAllEmployees,
 } from "@/lib/crm-rules";
 import { saveRecord, saveSchema } from "@/lib/crm.functions";
-import type { Document, Line } from "@/lib/crm-types";
+import type { CrmPart, Document, Line } from "@/lib/crm-types";
 import { useCrm } from "./store";
 import { useCrmAuth } from "./auth";
 import { ClientForm } from "./client-form";
@@ -46,6 +46,14 @@ import {
 } from "@/lib/contract";
 import { tenderStatuses } from "@/lib/tender";
 export type FormKind = "client" | "deal" | "task" | "document" | "interaction";
+/** Что перезагрузить после сохранения записи: её раздел и сводку, если она меняется. */
+const scopesByKind: Record<FormKind, CrmPart[]> = {
+  client: ["clients", "overview"],
+  deal: ["work", "overview"],
+  task: ["work", "overview"],
+  document: ["documents", "overview"],
+  interaction: ["clients"],
+};
 export type FormState = {
   kind: FormKind;
   id?: string;
@@ -229,7 +237,7 @@ function RecordForm({ form, onClose }: { form: FormState; onClose: () => void })
   const mutation = useMutation({
     mutationFn: (input: unknown) => save({ data: input }),
     onSuccess: () => {
-      refresh();
+      void refresh(...scopesByKind[form.kind]);
       toast.success(form.id ? "Изменения сохранены" : "Запись создана");
       onClose();
     },

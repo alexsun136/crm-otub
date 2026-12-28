@@ -259,7 +259,7 @@ export function EmployeeDialog({
     mutationFn: (input: unknown) =>
       editing ? save({ data: input as never }) : create({ data: input as never }),
     onSuccess: (result) => {
-      refresh();
+      refresh("core");
       const extras = (result as { extras?: boolean } | undefined)?.extras;
       if (editing) toast.success("Карточка сотрудника сохранена");
       else if (extras === false)
@@ -274,7 +274,7 @@ export function EmployeeDialog({
   const roleMutation = useMutation({
     mutationFn: (input: { user_id: string; role: Role }) => callRole({ data: input }),
     onSuccess: () => {
-      refresh();
+      refresh("core");
       toast.success("Роль обновлена");
     },
     onError: (e) => toast.error(friendlyError(e)),
@@ -282,7 +282,7 @@ export function EmployeeDialog({
   const accessMutation = useMutation({
     mutationFn: (input: { user_id: string; active: boolean }) => callAccess({ data: input }),
     onSuccess: (_result, variables) => {
-      refresh();
+      refresh("core");
       toast.success(variables.active ? "Доступ восстановлен" : "Доступ заблокирован");
     },
     onError: (e) => toast.error(friendlyError(e)),
@@ -296,7 +296,7 @@ export function EmployeeDialog({
   const facsimileMutation = useMutation({
     mutationFn: (input: { user_id: string; allowed: boolean }) => callFacsimile({ data: input }),
     onSuccess: (_result, variables) => {
-      refresh();
+      refresh("core");
       toast.success(
         variables.allowed
           ? "Сотрудник может формировать документы с подписью и печатью"

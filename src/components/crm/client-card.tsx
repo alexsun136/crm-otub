@@ -93,7 +93,7 @@ export function ClientCard({
   const contactAction = useMutation({
     mutationFn: (input: ContactAction) => callContact({ data: input }),
     onSuccess: (_result, input) => {
-      refresh();
+      refresh("clients");
       toast.success(
         input.action === "unlink" ? "Контакт убран из карточки" : "Контакт создан из контрагента",
       );
@@ -659,7 +659,7 @@ function ContactForm({
   const mutation = useMutation({
     mutationFn: (input: ContactAction) => call({ data: input }),
     onSuccess: () => {
-      refresh();
+      refresh("clients");
       toast.success(state.mode === "edit" ? "Изменения сохранены" : "Контакт добавлен");
       onClose();
     },
@@ -890,7 +890,7 @@ function ClientFiles({
       return callUpload({ data: form });
     },
     onSuccess: () => {
-      refresh();
+      refresh("clients");
       toast.success("Файл загружен");
     },
     onError: (failure) => toast.error(friendlyError(failure)),
@@ -900,7 +900,7 @@ function ClientFiles({
     onSuccess: (result, request) => {
       if (request.action === "url" && result.url) window.location.assign(result.url);
       else {
-        refresh();
+        refresh("clients");
         toast.success("Файл удалён");
       }
     },

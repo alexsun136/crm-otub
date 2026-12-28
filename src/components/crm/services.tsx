@@ -50,7 +50,7 @@ function useCatalogChange(onDone: () => void) {
   const mutation = useMutation({
     mutationFn: (input: CatalogInput) => call({ data: input }),
     onSuccess: (_result, input) => {
-      refresh();
+      refresh("core");
       setError("");
       toast.success(
         input.action === "service_import"

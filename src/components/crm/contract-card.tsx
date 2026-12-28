@@ -147,7 +147,7 @@ function useContractTools() {
     },
     onSuccess: (result, input) => {
       if (input.action === "file_url") return;
-      refresh();
+      refresh("documents");
       if (input.action === "addendum_generate") {
         toast.success(
           `Соглашение сформировано${input.facsimile ? " с подписью и печатью" : ""}: версия ${result.version}`,
@@ -169,7 +169,7 @@ function useContractTools() {
       return upload({ data: body });
     },
     onSuccess: () => {
-      refresh();
+      refresh("documents");
       toast.success("Файл загружен");
     },
     onError: fail,
@@ -300,7 +300,7 @@ function ContractFlow({ contract, editable }: { contract: Document; editable: bo
   const mutation = useMutation({
     mutationFn: (input: unknown) => call({ data: input as never }),
     onSuccess: (row: { document_flow: string; edo_operator: string; edo_identifier: string }) => {
-      refresh();
+      refresh("documents");
       setFlow(row.document_flow);
       setOperator(row.edo_operator);
       setIdentifier(row.edo_identifier);
@@ -423,7 +423,7 @@ function Invoices({
   const mutation = useMutation({
     mutationFn: (input: unknown) => save({ data: input as never }),
     onSuccess: () => {
-      refresh();
+      refresh("documents");
       toast.success("Счёт добавлен");
       setValues(empty);
       setAdding(false);
@@ -669,7 +669,7 @@ function AddendumForm({
   const mutation = useMutation({
     mutationFn: (input: unknown) => save({ data: input as never }),
     onSuccess: () => {
-      refresh();
+      refresh("documents");
       toast.success(addendum ? "Соглашение сохранено" : "Дополнительное соглашение создано");
       onClose();
     },
@@ -1017,7 +1017,7 @@ function Addenda({
   const signMutation = useMutation({
     mutationFn: (input: { id: string; date: string }) => sign({ data: input }),
     onSuccess: () => {
-      refresh();
+      refresh("documents");
       toast.success("Соглашение подписано");
       setSigning(null);
     },
@@ -2030,7 +2030,7 @@ function Requests({
           ? cancel({ data: { id: input.id } })
           : remove({ data: { id: input.id } }),
     onSuccess: (_r, input) => {
-      refresh();
+      refresh("requests");
       toast.success(
         input.kind === "submit"
           ? "Заявка отправлена"
@@ -2279,7 +2279,7 @@ function RequestForm({
         },
       }),
     onSuccess: () => {
-      refresh();
+      refresh("requests");
       toast.success(request ? "Заявка обновлена" : "Черновик заявки создан");
       onClose();
     },

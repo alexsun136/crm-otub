@@ -1,31 +1,44 @@
-import { createContext, useContext, useEffect, type ReactNode } from "react";
-import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
+import { createContext, useCallback, useContext, useEffect, type ReactNode } from "react";
+import { useQueries, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { getPrivateCrm, changeState } from "@/lib/crm.functions";
-import type { CrmData } from "@/lib/crm-types";
+import { getCrmPart, changeState } from "@/lib/crm.functions";
+import { crmParts, type CrmData, type CrmPart } from "@/lib/crm-types";
+import { mergeCrmParts } from "@/lib/crm-parts";
 import { useCrmAuth } from "./auth";
 import { accessClosed, friendlyError, loadFailed } from "@/lib/crm-rules";
-const Store = createContext<{
+type StoreValue = {
   data: CrmData | undefined;
   loading: boolean;
   error: string | null;
-  refresh: () => Promise<void>;
-}>({ data: undefined, loading: true, error: null, refresh: () => Promise.resolve() });
+  /** Перезагружает разделы CRM: без аргументов — все, с аргументами — только перечисленные. */
+  refresh: (...scopes: CrmPart[]) => Promise<void>;
+};
+const Store = createContext<StoreValue>({
+  data: undefined,
+  loading: true,
+  error: null,
+  refresh: () => Promise.resolve(),
+});
 export const useCrm = () => useContext(Store);
 export function CrmStoreProvider({ children }: { children: ReactNode }) {
   const { user, signOut } = useCrmAuth();
-  const fetchPrivate = useServerFn(getPrivateCrm);
+  const fetchPart = useServerFn(getCrmPart);
   const qc = useQueryClient();
+  const owner = user?.id ?? "none";
   // CRM data exists only for a signed-in employee; there is no guest view.
-  const query = useQuery({
-    queryKey: ["crm", user?.id ?? "none"],
-    queryFn: () => fetchPrivate(),
-    staleTime: 30000,
-    enabled: !!user,
-    retry: (count, error) => count < 2 && error.message !== accessClosed,
+  // Разделы грузятся и кэшируются по отдельности: после сохранения обновляется только затронутое.
+  const queries = useQueries({
+    queries: crmParts.map((part) => ({
+      queryKey: ["crm", owner, part],
+      queryFn: () => fetchPart({ data: part }),
+      staleTime: 30000,
+      enabled: !!user,
+      retry: (count: number, error: Error) => count < 2 && error.message !== accessClosed,
+    })),
   });
-  const blocked = !!user && query.error?.message === accessClosed;
+  const failure = queries.find((query) => query.error)?.error ?? null;
+  const blocked = !!user && queries.some((query) => query.error?.message === accessClosed);
   // A blocked employee's open session ends here: the server refuses the data, the browser signs out.
   useEffect(() => {
     if (blocked) {
@@ -33,13 +46,25 @@ export function CrmStoreProvider({ children }: { children: ReactNode }) {
       void signOut();
     }
   }, [blocked, signOut]);
+  const refresh = useCallback(
+    (...scopes: CrmPart[]) => {
+      const targets = scopes.length ? scopes : crmParts;
+      return Promise.all(
+        targets.map((scope) => qc.invalidateQueries({ queryKey: ["crm", owner, scope] })),
+      ).then(() => undefined);
+    },
+    [qc, owner],
+  );
+  const data = queries.every((query) => query.data)
+    ? mergeCrmParts(queries.map((query) => query.data!))
+    : undefined;
   return (
     <Store.Provider
       value={{
-        data: query.data,
-        loading: query.isPending,
-        error: query.error ? friendlyError(query.error, loadFailed) : null,
-        refresh: () => qc.invalidateQueries({ queryKey: ["crm"] }),
+        data,
+        loading: queries.some((query) => query.isPending),
+        error: failure ? friendlyError(failure, loadFailed) : null,
+        refresh,
       }}
     >
       {children}
@@ -52,8 +77,9 @@ export function useStateChange() {
   const mutation = useMutation({
     mutationFn: (data: { entity: "deal" | "task" | "document"; id: string; state: string }) =>
       call({ data: data as never }),
-    onSuccess: () => {
-      refresh();
+    onSuccess: (_result, data) => {
+      // Смена состояния меняет сводку; сделки и задачи лежат в разделе work, документы — в documents.
+      void refresh("overview", data.entity === "document" ? "documents" : "work");
       toast.success("Изменения сохранены");
     },
     onError: (e) => toast.error(friendlyError(e)),

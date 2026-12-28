@@ -1,9 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { crmParts } from "./crm-types";
 import {
   publicClient,
-  readCrm,
+  readCrmPart,
   requireAdmin,
   requireDirectoryValue,
   saveClientRecord,
@@ -133,9 +134,10 @@ export const saveSchema = z.discriminatedUnion("entity", [
   interactionInput,
 ]);
 export type SaveInput = z.input<typeof saveSchema>;
-export const getPrivateCrm = createServerFn({ method: "GET" })
+export const getCrmPart = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .handler(({ context }) => readCrm(context.supabase, context.userId));
+  .inputValidator((part: unknown) => z.enum(crmParts).parse(part))
+  .handler(({ context, data }) => readCrmPart(context.supabase, context.userId, data));
 export const saveRecord = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => saveSchema.parse(input))
@@ -750,7 +752,7 @@ export const setEmployeeAccess = createServerFn({ method: "POST" })
       .update({ active: data.active })
       .eq("user_id", data.user_id);
     if (e.error) throw new Error(friendlyError(e.error));
-    // The ban stops new sign-ins and token renewal; an already issued token is cut off by crm_is_active() in every table rule and in readCrm.
+    // The ban stops new sign-ins and token renewal; an already issued token is cut off by crm_is_active() in every table rule and in readCrmPart (core).
     return { success: true };
   });
 export const catalogSchema = z.discriminatedUnion("action", [

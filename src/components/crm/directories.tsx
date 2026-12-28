@@ -89,7 +89,7 @@ function DirectoryCard({
   const mutation = useMutation({
     mutationFn: (input: DirectoryInput) => call({ data: input }),
     onSuccess: (_result, input) => {
-      refresh();
+      refresh("core");
       setError("");
       setEditing(null);
       setNewValue("");

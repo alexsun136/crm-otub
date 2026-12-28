@@ -38,7 +38,7 @@ export function useProposalFiles() {
     mutationFn: (input: { id: string; facsimile?: boolean }) =>
       generateFn({ data: { id: input.id, facsimile: input.facsimile === true } }),
     onSuccess: (result, input) => {
-      refresh();
+      refresh("documents");
       toast.success(
         `Документ сформирован${input.facsimile ? " с подписью и печатью" : ""}: версия ${result.version}`,
       );
