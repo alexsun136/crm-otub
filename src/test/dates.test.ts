@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { clientSchema, todayDate } from "@/lib/crm-rules";
 import { dateProblem, formatRuDate, maskDate, parseRuDate } from "@/lib/dates";
 
@@ -14,6 +14,12 @@ describe("date field", () => {
     expect(parseRuDate("16.12.2026")).toBe("2026-12-16");
     expect(formatRuDate("2026-12-16")).toBe("16.12.2026");
     expect(formatRuDate(null)).toBe("");
+  });
+  it("takes today's date in Moscow time, not UTC", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-27T22:30:00Z"));
+    expect(todayDate()).toBe("2026-12-28");
+    vi.useRealTimers();
   });
   it("refuses unfinished and impossible dates", () => {
     expect(parseRuDate("16.12.20")).toBeNull();

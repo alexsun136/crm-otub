@@ -26,6 +26,7 @@ import {
   contactActionSchema,
   duplicateProbeSchema,
   missingEmployeeCardColumns,
+  todayDate,
 } from "./crm-rules";
 import {
   contractTypes,
@@ -326,10 +327,7 @@ export const saveRecord = createServerFn({ method: "POST" })
           .select("id")
           .single();
         if (!result.error)
-          await db
-            .from("clients")
-            .update({ last_contact: new Date().toISOString().slice(0, 10) })
-            .eq("id", fields.client_id);
+          await db.from("clients").update({ last_contact: todayDate() }).eq("id", fields.client_id);
         break;
       }
     }
