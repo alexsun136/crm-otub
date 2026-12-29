@@ -1,9 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, type ReactNode } from "react";
-import { useQueries, useQueryClient, useMutation } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { getCrmPart, changeState } from "@/lib/crm.functions";
+import { getCrmPart, changeState, listCrm } from "@/lib/crm.functions";
 import { crmParts, type CrmData, type CrmPart } from "@/lib/crm-types";
+import { listEntitiesForParts, type ListQuery } from "@/lib/crm-list";
 import { mergeCrmParts } from "@/lib/crm-parts";
 import { useCrmAuth } from "./auth";
 import { accessClosed, friendlyError, loadFailed } from "@/lib/crm-rules";
@@ -49,9 +50,12 @@ export function CrmStoreProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(
     (...scopes: CrmPart[]) => {
       const targets = scopes.length ? scopes : crmParts;
-      return Promise.all(
-        targets.map((scope) => qc.invalidateQueries({ queryKey: ["crm", owner, scope] })),
-      ).then(() => undefined);
+      // Постраничные списки живут отдельными запросами; обновляем те, чьи части затронуты.
+      const lists = listEntitiesForParts(targets);
+      return Promise.all([
+        ...targets.map((scope) => qc.invalidateQueries({ queryKey: ["crm", owner, scope] })),
+        ...lists.map((entity) => qc.invalidateQueries({ queryKey: ["crm-list", owner, entity] })),
+      ]).then(() => undefined);
     },
     [qc, owner],
   );
@@ -70,6 +74,23 @@ export function CrmStoreProvider({ children }: { children: ReactNode }) {
       {children}
     </Store.Provider>
   );
+}
+/**
+ * Постраничный список с сервера: поиск и фильтры выполняются в БД, поэтому список
+ * не зависит от лимитов снимка. Ключ включает параметры запроса; прежняя страница
+ * остаётся на экране, пока грузится новая (placeholderData).
+ */
+export function useCrmList(query: ListQuery) {
+  const { user } = useCrmAuth();
+  const call = useServerFn(listCrm);
+  const owner = user?.id ?? "none";
+  return useQuery({
+    queryKey: ["crm-list", owner, query.entity, query],
+    queryFn: () => call({ data: query }),
+    enabled: !!user,
+    staleTime: 30000,
+    placeholderData: (previous) => previous,
+  });
 }
 export function useStateChange() {
   const call = useServerFn(changeState);

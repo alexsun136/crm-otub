@@ -2,6 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { crmParts } from "./crm-types";
+import { listQuerySchema } from "./crm-list";
+import { readCrmList } from "./crm-list.server";
 import {
   publicClient,
   readCrmPart,
@@ -138,6 +140,11 @@ export const getCrmPart = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((part: unknown) => z.enum(crmParts).parse(part))
   .handler(({ context, data }) => readCrmPart(context.supabase, context.userId, data));
+/** Постраничные списки: поиск и фильтры выполняются в БД под RLS вызывающего (этап 2.2). */
+export const listCrm = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((query: unknown) => listQuerySchema.parse(query))
+  .handler(({ context, data }) => readCrmList(context.supabase, data));
 export const saveRecord = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => saveSchema.parse(input))

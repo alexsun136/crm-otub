@@ -22,7 +22,7 @@ import {
   seesAllEmployees,
 } from "@/lib/crm-rules";
 import { saveRecord, saveSchema } from "@/lib/crm.functions";
-import type { CrmPart, Document, Line } from "@/lib/crm-types";
+import type { Client, CrmPart, Deal, Document, Line, Task } from "@/lib/crm-types";
 import { useCrm } from "./store";
 import { useCrmAuth } from "./auth";
 import { ClientForm } from "./client-form";
@@ -61,6 +61,8 @@ export type FormState = {
   domain?: "training" | "safety";
   documentKind?: "Предложение" | "Договор" | "Контракт";
   proposalId?: string;
+  /** Строка из постраничного списка: запись может не попасть в снимок, но форма должна её открыть. */
+  record?: Client | Deal | Task | Document;
 };
 const titles: Record<FormKind, string> = {
   client: "Новый контрагент",
@@ -114,15 +116,18 @@ function RecordForm({ form, onClose }: { form: FormState; onClose: () => void })
   const { data, refresh } = useCrm();
   const { user } = useCrmAuth();
   const save = useServerFn(saveRecord);
-  const existing = form.id
-    ? form.kind === "client"
-      ? data?.clients.find((c) => c.id === form.id)
-      : form.kind === "deal"
-        ? data?.deals.find((c) => c.id === form.id)
-        : form.kind === "task"
-          ? data?.tasks.find((c) => c.id === form.id)
-          : data?.documents.find((c) => c.id === form.id)
-    : undefined;
+  // Запись из постраничного списка важнее снимка: список может показать строку за пределами лимита части.
+  const existing =
+    form.record ??
+    (form.id
+      ? form.kind === "client"
+        ? data?.clients.find((c) => c.id === form.id)
+        : form.kind === "deal"
+          ? data?.deals.find((c) => c.id === form.id)
+          : form.kind === "task"
+            ? data?.tasks.find((c) => c.id === form.id)
+            : data?.documents.find((c) => c.id === form.id)
+      : undefined);
   const defaultEmployee =
     data?.employees.find((e) => e.user_id === user?.id)?.id ?? data?.employees[0]?.id ?? "";
   const entries = data?.directories ?? [];

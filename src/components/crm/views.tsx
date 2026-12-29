@@ -1,6 +1,6 @@
 import { documentStatusKind, tenderStatuses } from "@/lib/tender";
 import { supabase } from "@/integrations/supabase/client";
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { lazy, Suspense, useDeferredValue, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   Building2,
@@ -35,7 +35,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Brand, logoQuery } from "./shell";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { useCrm, useStateChange } from "./store";
+import { useCrm, useCrmList, useStateChange } from "./store";
 import { useCrmAuth } from "./auth";
 import type { FormState } from "./forms";
 import {
@@ -51,12 +51,13 @@ import {
   isOverdue,
   roleNames,
   friendlyError,
+  loadFailed,
   compareDocuments,
   compareProposalsCreated,
 } from "@/lib/crm-rules";
 import { documentVersions, useProposalFiles } from "./proposal-actions";
 import { saveProfile, saveLogo } from "@/lib/crm.functions";
-import type { CrmData, Document, Client } from "@/lib/crm-types";
+import type { CrmData, Document, Client, Task } from "@/lib/crm-types";
 // Карточки, окна и вкладки настроек — отдельные чанки: раздел не грузит чужой код.
 const RecordDialog = lazy(() => import("./forms").then((m) => ({ default: m.RecordDialog })));
 const DocumentPreview = lazy(() => import("./forms").then((m) => ({ default: m.DocumentPreview })));
@@ -250,9 +251,15 @@ function Dashboard({ data, open }: { data: CrmData; open: (s: FormState) => void
     "completed",
     "Выполнена",
   );
-  const upcoming = data.tasks
-    .filter((t) => t.status !== completed && t.due_date >= today)
-    .slice(0, 4);
+  // Ближайшие задачи приходят с сервера отдельным запросом: снимок work может не содержать свежих строк.
+  const upcomingQuery = useCrmList({
+    entity: "tasks",
+    page: 1,
+    size: 4,
+    search: "",
+    filters: { due: "upcoming", completed },
+  });
+  const upcoming = (upcomingQuery.data?.rows ?? []) as Task[];
   const employee = (id: string) => data.employees.find((e) => e.id === id)?.name ?? "Сотрудник";
   return (
     <>
@@ -372,7 +379,7 @@ function Dashboard({ data, open }: { data: CrmData; open: (s: FormState) => void
                 title="Завершить задачу"
                 onClick={() =>
                   task.demo
-                    ? open({ kind: "task", id: task.id })
+                    ? open({ kind: "task", id: task.id, record: task })
                     : change.mutate({ entity: "task", id: task.id, state: completed })
                 }
               >
@@ -388,7 +395,12 @@ function Dashboard({ data, open }: { data: CrmData; open: (s: FormState) => void
               </div>
             </div>
           ))}
-          {!upcoming.length && <Empty title="Всё под контролем" text="Ближайших задач нет." />}
+          {!upcoming.length &&
+            (upcomingQuery.isPending ? (
+              <Empty title="Загрузка задач…" />
+            ) : (
+              <Empty title="Всё под контролем" text="Ближайших задач нет." />
+            ))}
           <div className="overdue-strip">
             <AlertCircle size={16} />
             <span>{stats.overdue_tasks} просроченных задач</span>
@@ -1120,6 +1132,8 @@ function Tasks({ data, open }: { data: CrmData; open: (s: FormState) => void }) 
   const [tab, setTab] = useState("Все задачи");
   const [search, setSearch] = useState("");
   const [employee, setEmployee] = useState("");
+  const [status, setStatus] = useState("");
+  const [priority, setPriority] = useState("");
   const [page, setPage] = useState(1);
   const today = todayDate();
   const change = useStateChange();
@@ -1132,15 +1146,18 @@ function Tasks({ data, open }: { data: CrmData; open: (s: FormState) => void }) 
   const reopen =
     directoryValues(data.directories, "task_status").find((status) => status !== completed) ??
     "В работе";
-  const tasks = data.tasks.filter(
-    (t) =>
-      (!employee || t.employee_id === employee) &&
-      t.title.toLowerCase().includes(search.toLowerCase()) &&
-      (tab === "Все задачи" ||
-        (tab === "Сегодня" && t.due_date === today && t.status !== completed) ||
-        (tab === "Просроченные" && isOverdue(t, today, completed)) ||
-        (tab === "Выполненные" && t.status === completed)),
-  );
+  // Поиск и фильтры выполняет сервер: список не ограничен лимитом снимка и не теряет записи при росте базы.
+  const deferredSearch = useDeferredValue(search);
+  const filters: Record<string, string> = { completed };
+  if (employee) filters.employee_id = employee;
+  if (priority) filters.priority = priority;
+  if (tab === "Сегодня") filters.due = "today";
+  else if (tab === "Просроченные") filters.due = "overdue";
+  else if (tab === "Выполненные") filters.status = completed;
+  else if (status) filters.status = status;
+  const list = useCrmList({ entity: "tasks", page, size: 10, search: deferredSearch, filters });
+  const tasks = (list.data?.rows ?? []) as Task[];
+  const total = list.data?.total ?? 0;
   return (
     <>
       <PageHeading
@@ -1192,6 +1209,39 @@ function Tasks({ data, open }: { data: CrmData; open: (s: FormState) => void }) 
             </option>
           ))}
         </select>
+        <select
+          className="field-input"
+          aria-label="Статус"
+          value={tab === "Выполненные" ? completed : status}
+          disabled={tab === "Выполненные"}
+          onChange={(e) => {
+            setStatus(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">Все статусы</option>
+          {directoryValues(data.directories, "task_status").map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+        </select>
+        <select
+          className="field-input"
+          aria-label="Приоритет"
+          value={priority}
+          onChange={(e) => {
+            setPriority(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">Любой приоритет</option>
+          {["Высокий", "Обычный", "Низкий"].map((p) => (
+            <option key={p} value={p}>
+              {p}
+            </option>
+          ))}
+        </select>
       </div>
       <div className="table-wrap">
         <table className="crm-table">
@@ -1207,7 +1257,7 @@ function Tasks({ data, open }: { data: CrmData; open: (s: FormState) => void }) 
             </tr>
           </thead>
           <tbody>
-            {tasks.slice((page - 1) * 10, page * 10).map((t) => (
+            {tasks.map((t) => (
               <tr key={t.id}>
                 <td>
                   <div className="flex items-center gap-3">
@@ -1218,7 +1268,7 @@ function Tasks({ data, open }: { data: CrmData; open: (s: FormState) => void }) 
                       title={t.status === completed ? "Вернуть в работу" : "Завершить задачу"}
                       onClick={() =>
                         t.demo
-                          ? open({ kind: "task", id: t.id })
+                          ? open({ kind: "task", id: t.id, record: t })
                           : change.mutate({
                               entity: "task",
                               id: t.id,
@@ -1249,7 +1299,7 @@ function Tasks({ data, open }: { data: CrmData; open: (s: FormState) => void }) 
                     size="icon"
                     variant="ghost"
                     title="Редактировать задачу"
-                    onClick={() => open({ kind: "task", id: t.id })}
+                    onClick={() => open({ kind: "task", id: t.id, record: t })}
                   >
                     <Pencil size={15} />
                   </Button>
@@ -1258,9 +1308,18 @@ function Tasks({ data, open }: { data: CrmData; open: (s: FormState) => void }) 
             ))}
           </tbody>
         </table>
-        {!tasks.length && <Empty title="Задач не найдено" />}
+        {!tasks.length && !list.isPending && !list.error && <Empty title="Задач не найдено" />}
       </div>
-      <Pagination page={page} setPage={setPage} total={tasks.length} />
+      {list.isPending && <Empty title="Загрузка задач…" />}
+      {list.error && (
+        <div className="form-error" role="alert">
+          {friendlyError(list.error, loadFailed)}{" "}
+          <Button variant="outline" size="sm" onClick={() => void list.refetch()}>
+            Повторить
+          </Button>
+        </div>
+      )}
+      <Pagination page={page} setPage={setPage} total={total} />
     </>
   );
 }

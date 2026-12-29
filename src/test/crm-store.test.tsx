@@ -6,8 +6,10 @@ import { crmParts, type CrmPart } from "@/lib/crm-types";
 const mocks = vi.hoisted(() => ({
   getPart: vi.fn(),
   changeState: vi.fn(),
+  list: vi.fn(),
   signOut: vi.fn(),
   calls: [] as CrmPart[],
+  listCalls: [] as { entity: string }[],
 }));
 
 vi.mock("@tanstack/react-start", async (importOriginal) => ({
@@ -21,6 +23,7 @@ vi.mock("@/components/crm/auth", () => ({
 vi.mock("@/lib/crm.functions", () => ({
   getCrmPart: mocks.getPart,
   changeState: mocks.changeState,
+  listCrm: mocks.list,
 }));
 
 const payloads: Record<CrmPart, object> = {
@@ -67,8 +70,12 @@ mocks.getPart.mockImplementation(async ({ data }: { data: CrmPart }) => {
   return { part: data, data: payloads[data], warnings: [] };
 });
 mocks.changeState.mockResolvedValue({});
+mocks.list.mockImplementation(async ({ data }: { data: { entity: string } }) => {
+  mocks.listCalls.push(data);
+  return { rows: [], total: 0, page: 1, size: 10 };
+});
 
-import { CrmStoreProvider, useCrm, useStateChange } from "@/components/crm/store";
+import { CrmStoreProvider, useCrm, useCrmList, useStateChange } from "@/components/crm/store";
 
 let latest: { crm: ReturnType<typeof useCrm>; change: ReturnType<typeof useStateChange> };
 function Probe() {
@@ -88,10 +95,27 @@ function show() {
   );
 }
 
+function ListProbe() {
+  const list = useCrmList({ entity: "tasks", page: 1, size: 10, search: "", filters: {} });
+  return <span>{list.data ? "list-ready" : "list-loading"}</span>;
+}
+function showWithList() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <CrmStoreProvider>
+        <Probe />
+        <ListProbe />
+      </CrmStoreProvider>
+    </QueryClientProvider>,
+  );
+}
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   mocks.calls.length = 0;
+  mocks.listCalls.length = 0;
 });
 
 describe("CRM store", () => {
@@ -132,5 +156,32 @@ describe("CRM store", () => {
       latest.change.mutate({ entity: "deal", id: "deal-1", state: "Успешно" });
     });
     await waitFor(() => expect(mocks.calls.slice().sort()).toEqual(["overview", "work"]));
+  });
+
+  it("refresh work перезагружает и постраничный список задач", async () => {
+    const { getByText } = showWithList();
+    await waitFor(() => expect(latest.crm.data).toBeDefined());
+    await waitFor(() => expect(getByText("list-ready")).toBeDefined());
+    mocks.calls.length = 0;
+    mocks.listCalls.length = 0;
+    await act(async () => {
+      await latest.crm.refresh("work");
+    });
+    await waitFor(() => expect(mocks.listCalls.length).toBeGreaterThan(0));
+    expect(mocks.calls).toEqual(["work"]);
+    expect(mocks.listCalls.every((q) => q.entity === "tasks")).toBe(true);
+  });
+
+  it("refresh clients не трогает список задач", async () => {
+    const { getByText } = showWithList();
+    await waitFor(() => expect(latest.crm.data).toBeDefined());
+    await waitFor(() => expect(getByText("list-ready")).toBeDefined());
+    mocks.calls.length = 0;
+    mocks.listCalls.length = 0;
+    await act(async () => {
+      await latest.crm.refresh("clients");
+    });
+    await waitFor(() => expect(mocks.calls).toEqual(["clients"]));
+    expect(mocks.listCalls).toEqual([]);
   });
 });
