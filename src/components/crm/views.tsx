@@ -40,7 +40,6 @@ import { useCrmAuth } from "./auth";
 import type { FormState } from "./forms";
 import {
   canAccess,
-  mainContactLink,
   fullDate,
   directoryValues,
   directoryValueByBehavior,
@@ -57,7 +56,7 @@ import {
 } from "@/lib/crm-rules";
 import { documentVersions, useProposalFiles } from "./proposal-actions";
 import { saveProfile, saveLogo } from "@/lib/crm.functions";
-import type { CrmData, Document, Client, Task } from "@/lib/crm-types";
+import type { CrmData, ClientListRow, Document, Task } from "@/lib/crm-types";
 // Карточки, окна и вкладки настроек — отдельные чанки: раздел не грузит чужой код.
 const RecordDialog = lazy(() => import("./forms").then((m) => ({ default: m.RecordDialog })));
 const DocumentPreview = lazy(() => import("./forms").then((m) => ({ default: m.DocumentPreview })));
@@ -556,34 +555,21 @@ function Clients({ data, open }: { data: CrmData; open: (s: FormState) => void }
   const [employee, setEmployee] = useState("");
   const [page, setPage] = useState(1);
   const statuses = directoryValues(data.directories, "client_status");
-  const person = (id: string) => {
-    const link = mainContactLink(data.clientContacts, id);
-    return link ? data.contacts.find((x) => x.id === link.contact_id) : undefined;
-  };
-  const editable = (c: Client) =>
+  const editable = (c: ClientListRow) =>
     canAccess(
       c.owner_id,
       data.userId ?? "",
       data.roles.find((r) => r.user_id === data.userId)?.role ?? "",
     );
-  const filtered = data.clients.filter(
-    (c) =>
-      (!status || c.status === status) &&
-      (!employee || c.employee_id === employee) &&
-      [
-        c.name,
-        c.short_name,
-        c.email,
-        c.inn,
-        ...c.phones,
-        ...((p) => (p ? [p.name, ...p.phones, ...p.emails] : []))(person(c.id)),
-      ].some(
-        (v) =>
-          v.toLowerCase().includes(search.toLowerCase()) ||
-          (search.replace(/\D/g, "").length > 3 &&
-            v.replace(/\D/g, "").includes(search.replace(/\D/g, ""))),
-      ),
-  );
+  // Поиск, фильтры и страницы считает сервер (crm_list_clients под RLS):
+  // список не ограничен лимитом снимка и не теряет записи при росте базы.
+  const deferredSearch = useDeferredValue(search);
+  const filters: Record<string, string> = {};
+  if (status) filters["status"] = status;
+  if (employee) filters["employee_id"] = employee;
+  const list = useCrmList({ entity: "clients", page, size: 10, search: deferredSearch, filters });
+  const clients = (list.data?.rows ?? []) as ClientListRow[];
+  const total = list.data?.total ?? 0;
   return (
     <>
       <PageHeading
@@ -651,7 +637,7 @@ function Clients({ data, open }: { data: CrmData; open: (s: FormState) => void }
             </tr>
           </thead>
           <tbody>
-            {filtered.slice((page - 1) * 10, page * 10).map((c) => (
+            {clients.map((c) => (
               <tr key={c.id}>
                 <td>
                   <Link className="client-cell" to="/clients/$clientId" params={{ clientId: c.id }}>
@@ -659,16 +645,15 @@ function Clients({ data, open }: { data: CrmData; open: (s: FormState) => void }
                   </Link>
                 </td>
                 <td>
-                  {((p) =>
-                    p ? (
-                      <>
-                        <strong>{p.name}</strong>
-                        <small>{p.phones[0] || "—"}</small>
-                        <small>{p.emails[0] || "—"}</small>
-                      </>
-                    ) : (
-                      "—"
-                    ))(person(c.id))}
+                  {c.main_contact ? (
+                    <>
+                      <strong>{c.main_contact.name}</strong>
+                      <small>{c.main_contact.phones[0] || "—"}</small>
+                      <small>{c.main_contact.emails[0] || "—"}</small>
+                    </>
+                  ) : (
+                    "—"
+                  )}
                 </td>
                 <td>{data.employees.find((e) => e.id === c.employee_id)?.name}</td>
                 <td>{c.last_contact ? shortDate(c.last_contact) : "—"}</td>
@@ -695,9 +680,20 @@ function Clients({ data, open }: { data: CrmData; open: (s: FormState) => void }
             ))}
           </tbody>
         </table>
-        {!filtered.length && <Empty />}
+        {!clients.length && !list.isPending && !list.error && (
+          <Empty title="Контрагентов не найдено" />
+        )}
       </div>
-      <Pagination page={page} setPage={setPage} total={filtered.length} />
+      {list.isPending && <Empty title="Загрузка контрагентов…" />}
+      {list.error && (
+        <div className="form-error" role="alert">
+          {friendlyError(list.error, loadFailed)}{" "}
+          <Button variant="outline" size="sm" onClick={() => void list.refetch()}>
+            Повторить
+          </Button>
+        </div>
+      )}
+      <Pagination page={page} setPage={setPage} total={total} />
     </>
   );
 }

@@ -111,6 +111,23 @@ function showWithList() {
   );
 }
 
+function ClientListProbe() {
+  const list = useCrmList({ entity: "clients", page: 1, size: 10, search: "", filters: {} });
+  return <span>{list.data ? "clients-ready" : "clients-loading"}</span>;
+}
+function showWithLists() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <CrmStoreProvider>
+        <Probe />
+        <ListProbe />
+        <ClientListProbe />
+      </CrmStoreProvider>
+    </QueryClientProvider>,
+  );
+}
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -183,5 +200,20 @@ describe("CRM store", () => {
     });
     await waitFor(() => expect(mocks.calls).toEqual(["clients"]));
     expect(mocks.listCalls).toEqual([]);
+  });
+
+  it("refresh clients перезагружает постраничный список контрагентов, не трогая задачи", async () => {
+    const { getByText } = showWithLists();
+    await waitFor(() => expect(latest.crm.data).toBeDefined());
+    await waitFor(() => expect(getByText("list-ready")).toBeDefined());
+    await waitFor(() => expect(getByText("clients-ready")).toBeDefined());
+    mocks.calls.length = 0;
+    mocks.listCalls.length = 0;
+    await act(async () => {
+      await latest.crm.refresh("clients");
+    });
+    await waitFor(() => expect(mocks.listCalls.length).toBeGreaterThan(0));
+    expect(mocks.calls).toEqual(["clients"]);
+    expect(mocks.listCalls.every((q) => q.entity === "clients")).toBe(true);
   });
 });

@@ -1584,6 +1584,32 @@ export type Database = {
       crm_format_phone: { Args: { _p: string }; Returns: string }
       crm_is_active: { Args: Record<PropertyKey, never>; Returns: boolean }
       crm_overview: { Args: Record<PropertyKey, never>; Returns: Json }
+      crm_list_clients: {
+        Args: {
+          p_search?: string
+          p_status?: string
+          p_employee_id?: string
+          p_limit?: number
+          p_offset?: number
+        }
+        Returns: {
+          id: string
+          name: string
+          short_name: string
+          status: string
+          employee_id: string
+          owner_id: string | null
+          last_contact: string | null
+          created_at: string
+          demo: boolean
+          main_contact: Json
+          total: number
+        }[]
+      }
+      crm_list_match: {
+        Args: { p_value: string; p_term: string }
+        Returns: boolean
+      }
       methodist_requests: {
         Args: Record<PropertyKey, never>
         Returns: {

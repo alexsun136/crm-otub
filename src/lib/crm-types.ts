@@ -10,6 +10,20 @@ export type Profile = Tables["profiles"]["Row"];
 export type Contact = Tables["contacts"]["Row"];
 export type ClientContact = Tables["client_contacts"]["Row"];
 export type ClientFile = Tables["client_files"]["Row"];
+/** Строка постраничного списка «Контрагенты»: её отдаёт RPC crm_list_clients (этап 2.2). */
+export type ClientListRow = {
+  id: string;
+  name: string;
+  short_name: string;
+  status: string;
+  employee_id: string;
+  owner_id: string | null;
+  last_contact: string | null;
+  created_at: string;
+  demo: boolean;
+  main_contact: { name: string; phones: string[]; emails: string[] } | null;
+  total: number;
+};
 export type DuplicateMatch = {
   id: string;
   number: number;

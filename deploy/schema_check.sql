@@ -1,5 +1,5 @@
 -- ============================================================
---  Проверка: применены ли все миграции deploy/migrations/ (по 2026-12-28).
+--  Проверка: применены ли все миграции deploy/migrations/ (по 2026-12-29).
 --  Только чтение — можно запускать на боевом проекте:
 --    Supabase → SQL Editor → New query → вставить целиком → Run.
 --  Результат: одна строка «все проверки пройдены (N)» — всё на месте;
@@ -86,7 +86,14 @@ with checks(name, ok) as (
                 and coalesce(with_check, '') like '%accountant%')),
     ('RLS: restrictive-политики активных сотрудников (*_active_staff)',
      (select count(*) >= 25 from pg_policies
-       where schemaname = 'public' and permissive = 'RESTRICTIVE' and policyname like '%\_active\_staff')))
+       where schemaname = 'public' and permissive = 'RESTRICTIVE' and policyname like '%\_active\_staff')),
+    ('функция crm_list_clients(text, text, uuid, integer, integer) — SECURITY INVOKER (этап 2.2)',
+     exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+              where n.nspname = 'public'
+                and p.oid = to_regprocedure('public.crm_list_clients(text, text, uuid, integer, integer)')
+                and not p.prosecdef)),
+    ('функция crm_list_match(text, text) (этап 2.2)',
+     to_regprocedure('public.crm_list_match(text, text)') is not null))
 select name, 'НЕТ — миграция не применена' as action
   from checks
  where not ok

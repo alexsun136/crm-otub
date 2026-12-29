@@ -6,7 +6,7 @@ import type { CrmPart } from "./crm-types";
  * выполняются в БД под RLS вызывающего, поэтому рост базы не прячет записи.
  * Новый список — строка в `listConfigs`, ветка в `readCrmList` и перевод вью на `useCrmList`.
  */
-export const listEntities = ["tasks"] as const;
+export const listEntities = ["tasks", "clients"] as const;
 export type ListEntity = (typeof listEntities)[number];
 
 type FilterSpec =
@@ -39,6 +39,19 @@ export const listConfigs: Record<ListEntity, ListConfig> = {
       completed: { kind: "text", max: 120 },
     },
     scopes: ["work", "overview"],
+  },
+  clients: {
+    // Список читается через RPC crm_list_clients: поиск (название, короткое название, ИНН,
+    // почта, телефоны и основное контактное лицо) и страницы считает SQL под RLS;
+    // table/search/order здесь описывают источник, а filters проверяет схема запроса.
+    table: "clients",
+    search: ["name", "short_name", "inn", "email"],
+    order: { column: "updated_at", ascending: false },
+    filters: {
+      status: { kind: "text", max: 120 },
+      employee_id: { kind: "uuid" },
+    },
+    scopes: ["clients"],
   },
 };
 

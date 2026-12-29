@@ -41,12 +41,41 @@ describe("listQuerySchema", () => {
   });
 
   it("отклоняет неизвестную сущность, страницу и размер вне границ", () => {
-    expect(listQuerySchema.safeParse({ entity: "clients" }).success).toBe(false);
+    expect(listQuerySchema.safeParse({ entity: "deals" }).success).toBe(false);
     expect(listQuerySchema.safeParse({ entity: "tasks", page: 0 }).success).toBe(false);
     expect(listQuerySchema.safeParse({ entity: "tasks", size: 101 }).success).toBe(false);
     expect(listQuerySchema.safeParse({ entity: "tasks", size: 1.5 }).success).toBe(false);
     expect(listQuerySchema.safeParse({ entity: "tasks", search: "я".repeat(201) }).success).toBe(
       false,
+    );
+  });
+
+  it("принимает допустимые фильтры контрагентов", () => {
+    const query = listQuerySchema.parse({
+      entity: "clients",
+      page: 2,
+      size: 20,
+      search: "ромашка",
+      filters: { status: "Активный", employee_id: "a0000000-0000-4000-8000-000000000001" },
+    });
+    expect(query.entity).toBe("clients");
+    expect(query.page).toBe(2);
+    expect(query.filters["status"]).toBe("Активный");
+  });
+
+  it("отклоняет чужие фильтры контрагентов и недопустимые значения", () => {
+    expect(
+      listQuerySchema.safeParse({ entity: "clients", filters: { priority: "Высокий" } }).success,
+    ).toBe(false);
+    expect(
+      listQuerySchema.safeParse({ entity: "clients", filters: { employee_id: "не uuid" } }).success,
+    ).toBe(false);
+    expect(
+      listQuerySchema.safeParse({ entity: "clients", filters: { status: "я".repeat(121) } })
+        .success,
+    ).toBe(false);
+    expect(listQuerySchema.safeParse({ entity: "clients", filters: { status: "" } }).success).toBe(
+      true,
     );
   });
 
@@ -104,8 +133,13 @@ describe("инвалидация списков", () => {
     expect(listEntitiesForParts(["work", "overview"])).toEqual(["tasks"]);
   });
 
-  it("чужие части не трогают список задач", () => {
-    expect(listEntitiesForParts(["clients"])).toEqual([]);
+  it("refresh части clients перезагружает список контрагентов", () => {
+    expect(listEntitiesForParts(["clients"])).toEqual(["clients"]);
+    expect(listEntitiesForParts(["clients", "overview"])).toEqual(["tasks", "clients"]);
+  });
+
+  it("чужие части не трогают списки", () => {
     expect(listEntitiesForParts(["documents", "requests"])).toEqual([]);
+    expect(listEntitiesForParts(["core", "organization"])).toEqual([]);
   });
 });

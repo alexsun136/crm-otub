@@ -1,6 +1,6 @@
 import type { Database } from "@/integrations/supabase/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Task } from "./crm-types";
+import type { ClientListRow, Task } from "./crm-types";
 import { friendlyError, loadFailed, todayDate } from "./crm-rules";
 import {
   listConfigs,
@@ -14,11 +14,16 @@ import {
 type Db = SupabaseClient<Database>;
 
 /**
- * Постраничное чтение списка под сессией вызывающего: RLS сам отсекает чужие строки,
- * `.range()` и count дают страницу и полное число записей без молчаливых лимитов.
+ * Постраничное чтение списка под сессией вызывающего: RLS сам отсекает чужие строки.
+ * Задачи читаются с `.range()` и точным count; контрагенты — RPC crm_list_clients,
+ * где поиск по реквизитам и контактному лицу, страница и total считаются в SQL.
  */
-export async function readCrmList(db: Db, query: ListQuery): Promise<ListResult<Task>> {
+export async function readCrmList(
+  db: Db,
+  query: ListQuery,
+): Promise<ListResult<Task | ClientListRow>> {
   if (query.entity === "tasks") return readTasks(db, query);
+  if (query.entity === "clients") return readClients(db, query);
   throw new Error(loadFailed);
 }
 
@@ -45,4 +50,22 @@ async function readTasks(db: Db, query: ListQuery): Promise<ListResult<Task>> {
     .range(from, to);
   if (error) throw new Error(friendlyError(error, loadFailed));
   return { rows: data ?? [], total: count ?? 0, page: query.page, size: query.size };
+}
+
+async function readClients(db: Db, query: ListQuery): Promise<ListResult<ClientListRow>> {
+  const filters = query.filters;
+  const employee = filters["employee_id"];
+  const { from } = listRange(query.page, query.size);
+  const { data, error } = await db.rpc("crm_list_clients", {
+    p_search: query.search,
+    p_status: filters["status"] ?? "",
+    ...(employee ? { p_employee_id: employee } : {}),
+    p_limit: query.size,
+    p_offset: from,
+  });
+  if (error) throw new Error(friendlyError(error, loadFailed));
+  const rows = (data ?? []) as ClientListRow[];
+  // total считает count(*) over () в самой функции — RLS применяется и к нему;
+  // на странице за пределами выдачи строк нет, и total неизвестен.
+  return { rows, total: rows[0]?.total ?? 0, page: query.page, size: query.size };
 }
