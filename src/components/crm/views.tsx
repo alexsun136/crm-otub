@@ -1149,12 +1149,12 @@ function Tasks({ data, open }: { data: CrmData; open: (s: FormState) => void }) 
   // Поиск и фильтры выполняет сервер: список не ограничен лимитом снимка и не теряет записи при росте базы.
   const deferredSearch = useDeferredValue(search);
   const filters: Record<string, string> = { completed };
-  if (employee) filters.employee_id = employee;
-  if (priority) filters.priority = priority;
-  if (tab === "Сегодня") filters.due = "today";
-  else if (tab === "Просроченные") filters.due = "overdue";
-  else if (tab === "Выполненные") filters.status = completed;
-  else if (status) filters.status = status;
+  if (employee) filters["employee_id"] = employee;
+  if (priority) filters["priority"] = priority;
+  if (tab === "Сегодня") filters["due"] = "today";
+  else if (tab === "Просроченные") filters["due"] = "overdue";
+  else if (tab === "Выполненные") filters["status"] = completed;
+  else if (status) filters["status"] = status;
   const list = useCrmList({ entity: "tasks", page, size: 10, search: deferredSearch, filters });
   const tasks = (list.data?.rows ?? []) as Task[];
   const total = list.data?.total ?? 0;

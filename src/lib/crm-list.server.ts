@@ -17,7 +17,7 @@ type Db = SupabaseClient<Database>;
  * Постраничное чтение списка под сессией вызывающего: RLS сам отсекает чужие строки,
  * `.range()` и count дают страницу и полное число записей без молчаливых лимитов.
  */
-export async function readCrmList(db: Db, query: ListQuery): Promise<ListResult> {
+export async function readCrmList(db: Db, query: ListQuery): Promise<ListResult<Task>> {
   if (query.entity === "tasks") return readTasks(db, query);
   throw new Error(loadFailed);
 }
