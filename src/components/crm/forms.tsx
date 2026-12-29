@@ -63,6 +63,8 @@ export type FormState = {
   proposalId?: string;
   /** Строка из постраничного списка: запись может не попасть в снимок, но форма должна её открыть. */
   record?: Client | Deal | Task | Document;
+  /** КП из постраничного списка, по которому создаётся договор (может не быть в снимке). */
+  proposal?: Document;
 };
 const titles: Record<FormKind, string> = {
   client: "Новый контрагент",
@@ -139,7 +141,8 @@ function RecordForm({ form, onClose }: { form: FormState; onClose: () => void })
   // A contract made from a proposal starts as its copy; the proposal itself is only referenced.
   const proposalSource =
     !form.id && form.proposalId
-      ? data?.documents.find((d) => d.id === form.proposalId && d.kind === "Предложение")
+      ? (form.proposal ??
+        data?.documents.find((d) => d.id === form.proposalId && d.kind === "Предложение"))
       : undefined;
   const clientType = (clientId: string) => data?.clients.find((c) => c.id === clientId)?.type;
   const fitting = (kind: string, domain: string, clientId: string, contractType: string) =>

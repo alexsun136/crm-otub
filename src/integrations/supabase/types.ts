@@ -1606,6 +1606,20 @@ export type Database = {
           total: number
         }[]
       }
+      crm_list_documents: {
+        Args: {
+          p_domain?: string
+          p_kind?: string
+          p_search?: string
+          p_status?: string
+          p_limit?: number
+          p_offset?: number
+        }
+        Returns: {
+          doc: Json
+          total: number
+        }[]
+      }
       crm_list_match: {
         Args: { p_value: string; p_term: string }
         Returns: boolean

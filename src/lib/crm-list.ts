@@ -6,7 +6,7 @@ import type { CrmPart } from "./crm-types";
  * выполняются в БД под RLS вызывающего, поэтому рост базы не прячет записи.
  * Новый список — строка в `listConfigs`, ветка в `readCrmList` и перевод вью на `useCrmList`.
  */
-export const listEntities = ["tasks", "clients"] as const;
+export const listEntities = ["tasks", "clients", "documents"] as const;
 export type ListEntity = (typeof listEntities)[number];
 
 type FilterSpec =
@@ -53,6 +53,20 @@ export const listConfigs: Record<ListEntity, ListConfig> = {
     },
     scopes: ["clients"],
   },
+  documents: {
+    // Список читается через RPC crm_list_documents: поиск (номер, контрагент, контактное
+    // лицо), фильтры раздел/вид/статус и порядок (КП и контракты — по дате создания,
+    // договоры — по номеру) считает SQL под RLS; table/search/order описывают источник.
+    table: "documents",
+    search: ["number"],
+    order: { column: "created_at", ascending: false },
+    filters: {
+      domain: { kind: "enum", values: ["training", "safety"] },
+      kind: { kind: "enum", values: ["Предложение", "Договор", "Контракт"] },
+      status: { kind: "text", max: 120 },
+    },
+    scopes: ["documents"],
+  },
 };
 
 /** Пустая строка фильтра означает «выключен», поэтому она допустима для любого ключа. */
@@ -96,6 +110,22 @@ export const listQuerySchema = z
           path: ["filters", key],
         });
     }
+    // Документы всегда листаются в пределах раздела и вкладки (вида): от них зависят
+    // и выборка, и порядок, и счётчики вкладок.
+    if (query.entity === "documents") {
+      if (!query.filters["domain"])
+        ctx.addIssue({
+          code: "custom",
+          message: "Укажите раздел документов",
+          path: ["filters", "domain"],
+        });
+      if (!query.filters["kind"])
+        ctx.addIssue({
+          code: "custom",
+          message: "Укажите вид документа",
+          path: ["filters", "kind"],
+        });
+    }
   });
 
 export type ListQuery = z.output<typeof listQuerySchema>;
@@ -104,6 +134,8 @@ export type ListResult<Row = unknown> = {
   total: number;
   page: number;
   size: number;
+  /** Число записей по вкладкам списка (документы — по видам) без поиска и статуса. */
+  counts?: Record<string, number>;
 };
 
 /** Границы `.range()` для страницы: включительно с обеих сторон. */

@@ -51,12 +51,10 @@ import {
   roleNames,
   friendlyError,
   loadFailed,
-  compareDocuments,
-  compareProposalsCreated,
 } from "@/lib/crm-rules";
 import { documentVersions, useProposalFiles } from "./proposal-actions";
 import { saveProfile, saveLogo } from "@/lib/crm.functions";
-import type { CrmData, ClientListRow, Document, Task } from "@/lib/crm-types";
+import type { CrmData, ClientListRow, Document, DocumentListRow, Task } from "@/lib/crm-types";
 // Карточки, окна и вкладки настроек — отдельные чанки: раздел не грузит чужой код.
 const RecordDialog = lazy(() => import("./forms").then((m) => ({ default: m.RecordDialog })));
 const DocumentPreview = lazy(() => import("./forms").then((m) => ({ default: m.DocumentPreview })));
@@ -716,24 +714,17 @@ function Documents({
     tab === "Контракт"
       ? [...tenderStatuses]
       : directoryValues(data.directories, documentStatusKind(tab));
-  const person = (d: Document) => data.contacts.find((c) => c.id === d.contact_id);
-  const clientOf = (d: Document) => data.clients.find((c) => c.id === d.client_id);
   const role = data.roles.find((r) => r.user_id === data.userId)?.role;
-  const editable = (d: Document) => canAccess(d.owner_id, data.userId ?? "", role ?? "");
-  const docs = data.documents
-    .filter(
-      (d) =>
-        d.domain === domain &&
-        d.kind === tab &&
-        (!status || d.status === status) &&
-        [
-          d.number,
-          clientOf(d)?.name ?? "",
-          clientOf(d)?.short_name ?? "",
-          person(d)?.name ?? "",
-        ].some((s) => s.toLowerCase().includes(search.toLowerCase())),
-    )
-    .sort(tab === "Договор" ? compareDocuments : compareProposalsCreated);
+  const editable = (d: DocumentListRow) => canAccess(d.owner_id, data.userId ?? "", role ?? "");
+  // Поиск, фильтры, порядок и страницы считает сервер (crm_list_documents под RLS):
+  // список не ограничен лимитом снимка и не теряет записи при росте базы.
+  const deferredSearch = useDeferredValue(search);
+  const filters: Record<string, string> = { domain, kind: tab };
+  if (status) filters["status"] = status;
+  const list = useCrmList({ entity: "documents", page, size: 10, search: deferredSearch, filters });
+  const docs = (list.data?.rows ?? []) as DocumentListRow[];
+  const total = list.data?.total ?? 0;
+  const counts = list.data?.counts ?? {};
   const change = useStateChange();
   const files = useProposalFiles();
   return (
@@ -783,9 +774,7 @@ function Documents({
               : t === "Контракт"
                 ? "Контракты"
                 : "Договоры"}{" "}
-            <span className="text-muted-foreground ml-1">
-              {data.documents.filter((d) => d.domain === domain && d.kind === t).length}
-            </span>
+            <span className="text-muted-foreground ml-1">{counts[t] ?? 0}</span>
           </Button>
         ))}
       </div>
@@ -828,7 +817,7 @@ function Documents({
             </tr>
           </thead>
           <tbody>
-            {docs.slice((page - 1) * 10, page * 10).map((d) => (
+            {docs.map((d) => (
               <tr key={d.id}>
                 <td>
                   <Button
@@ -841,27 +830,19 @@ function Documents({
                   <small>
                     от {shortDate(d.date)}
                     {d.demo ? " · Демо" : ""}
-                    {d.proposal_id
-                      ? ` · по КП ${data.documents.find((x) => x.id === d.proposal_id)?.number ?? ""}`
-                      : ""}
+                    {d.proposal_id ? ` · по КП ${d.proposal_number ?? ""}` : ""}
                   </small>
                 </td>
-                <td title={clientOf(d)?.name}>
+                <td title={d.client_name ?? undefined}>
                   {tab === "Предложение" || domain === "training"
-                    ? clientOf(d)?.short_name || clientOf(d)?.name
-                    : clientOf(d)?.name}
+                    ? d.client_short_name || d.client_name
+                    : d.client_name}
                 </td>
                 <td>
-                  {person(d) ? (
+                  {d.contact_name ? (
                     <>
-                      {person(d)?.name}
-                      <small>
-                        {
-                          data.clientContacts.find(
-                            (l) => l.client_id === d.client_id && l.contact_id === d.contact_id,
-                          )?.position
-                        }
-                      </small>
+                      {d.contact_name}
+                      <small>{d.contact_position}</small>
                     </>
                   ) : (
                     "—"
@@ -922,7 +903,7 @@ function Documents({
                           ? "Редактировать документ"
                           : "Изменяет ответственный менеджер или руководитель"
                       }
-                      onClick={() => open({ kind: "document", id: d.id })}
+                      onClick={() => open({ kind: "document", id: d.id, record: d })}
                     >
                       <Pencil size={15} />
                     </Button>
@@ -943,6 +924,7 @@ function Documents({
                             documentKind: "Договор",
                             domain,
                             proposalId: d.id,
+                            proposal: d,
                           })
                         }
                       >
@@ -987,9 +969,9 @@ function Documents({
             ))}
           </tbody>
         </table>
-        {!docs.length && (
+        {!docs.length && !list.isPending && !list.error && (
           <Empty
-            title="Документов пока нет"
+            title="Документов не найдено"
             text={
               tab === "Контракт"
                 ? "Создайте контракт по закупке для клиента."
@@ -998,7 +980,16 @@ function Documents({
           />
         )}
       </div>
-      <Pagination page={page} setPage={setPage} total={docs.length} />
+      {list.isPending && <Empty title="Загрузка документов…" />}
+      {list.error && (
+        <div className="form-error" role="alert">
+          {friendlyError(list.error, loadFailed)}{" "}
+          <Button variant="outline" size="sm" onClick={() => void list.refetch()}>
+            Повторить
+          </Button>
+        </div>
+      )}
+      <Pagination page={page} setPage={setPage} total={total} />
       {tab !== "Контракт" && (
         <p className="form-notice">
           Статус «Отправлено клиенту» устанавливается вручную и не означает автоматическую отправку.

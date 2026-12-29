@@ -79,6 +79,53 @@ describe("listQuerySchema", () => {
     );
   });
 
+  it("принимает допустимые фильтры документов", () => {
+    const query = listQuerySchema.parse({
+      entity: "documents",
+      page: 2,
+      size: 10,
+      search: "ромашка",
+      filters: { domain: "training", kind: "Договор", status: "Подписан" },
+    });
+    expect(query.entity).toBe("documents");
+    expect(query.filters["kind"]).toBe("Договор");
+  });
+
+  it("документы требуют раздел и вид, чужие фильтры отклоняются", () => {
+    const base = { entity: "documents", filters: { domain: "training", kind: "Предложение" } };
+    expect(listQuerySchema.safeParse(base).success).toBe(true);
+    expect(
+      listQuerySchema.safeParse({ entity: "documents", filters: { kind: "Предложение" } }).success,
+    ).toBe(false);
+    expect(
+      listQuerySchema.safeParse({ entity: "documents", filters: { domain: "training" } }).success,
+    ).toBe(false);
+    expect(
+      listQuerySchema.safeParse({
+        entity: "documents",
+        filters: { domain: "training", kind: "Предложение", status: "" },
+      }).success,
+    ).toBe(true);
+    expect(
+      listQuerySchema.safeParse({
+        entity: "documents",
+        filters: { domain: "other", kind: "Предложение" },
+      }).success,
+    ).toBe(false);
+    expect(
+      listQuerySchema.safeParse({
+        entity: "documents",
+        filters: { domain: "training", kind: "Акт" },
+      }).success,
+    ).toBe(false);
+    expect(
+      listQuerySchema.safeParse({
+        entity: "documents",
+        filters: { domain: "training", kind: "Предложение", priority: "Высокий" },
+      }).success,
+    ).toBe(false);
+  });
+
   it("отклоняет неизвестный фильтр и недопустимые значения", () => {
     expect(listQuerySchema.safeParse({ entity: "tasks", filters: { hacker: "1" } }).success).toBe(
       false,
@@ -138,8 +185,13 @@ describe("инвалидация списков", () => {
     expect(listEntitiesForParts(["clients", "overview"])).toEqual(["tasks", "clients"]);
   });
 
+  it("refresh части documents перезагружает список документов", () => {
+    expect(listEntitiesForParts(["documents"])).toEqual(["documents"]);
+    expect(listEntitiesForParts(["documents", "overview"])).toEqual(["tasks", "documents"]);
+  });
+
   it("чужие части не трогают списки", () => {
-    expect(listEntitiesForParts(["documents", "requests"])).toEqual([]);
+    expect(listEntitiesForParts(["requests"])).toEqual([]);
     expect(listEntitiesForParts(["core", "organization"])).toEqual([]);
   });
 });

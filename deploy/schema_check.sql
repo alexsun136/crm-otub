@@ -93,7 +93,12 @@ with checks(name, ok) as (
                 and p.oid = to_regprocedure('public.crm_list_clients(text, text, uuid, integer, integer)')
                 and not p.prosecdef)),
     ('функция crm_list_match(text, text) (этап 2.2)',
-     to_regprocedure('public.crm_list_match(text, text)') is not null))
+     to_regprocedure('public.crm_list_match(text, text)') is not null),
+    ('функция crm_list_documents(text, text, text, text, integer, integer) — SECURITY INVOKER (этап 2.2)',
+     exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+              where n.nspname = 'public'
+                and p.oid = to_regprocedure('public.crm_list_documents(text, text, text, text, integer, integer)')
+                and not p.prosecdef)))
 select name, 'НЕТ — миграция не применена' as action
   from checks
  where not ok

@@ -5,7 +5,7 @@
 ## Файлы
 
 - `supabase_setup.sql` — полная схема для нового проекта Supabase: базовая схема (миграции 0000–0032)
-  плюс все миграции из `migrations/` по 2026-12-28 включительно. Одна транзакция: при ошибке
+  плюс все миграции из `migrations/` по 2026-12-29 включительно. Одна транзакция: при ошибке
   не применится ничего.
 - `migrations/` — миграции по датам. Применяются к боевой базе вручную: Supabase → SQL Editor →
   New query → вставить файл целиком → Run. Каждая миграция идемпотентна (можно запускать повторно).
@@ -24,6 +24,8 @@
 7. `migrations/2026-12-26_requests_for_tenders.sql` — заявки по контрактам, остатки позиций.
 8. `migrations/2026-12-26_fix_requests_functions.sql` — исправления `contract_positions`, `register_request`, `methodist_requests`.
 9. `migrations/2026-12-28_requests_status_guard.sql` — защита статусов заявок (INSERT, переходы, заморозка `reg_*`).
+10. `migrations/2026-12-29_list_clients.sql` — RPC списка контрагентов: `crm_list_match`, `crm_list_clients`.
+11. `migrations/2026-12-29_list_documents.sql` — RPC списка документов: `crm_list_documents`.
 
 Правило: новая миграция добавляется в конец `supabase_setup.sql` отдельной секцией
 `-- ─────────────── имя_файла.sql ───────────────`, чтобы установка с нуля и боевая база совпадали.
@@ -54,6 +56,8 @@
 ```bash
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f deploy/tests/2026-12-28_base_rls_smoke.test.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f deploy/tests/2026-12-28_requests_status_guard.test.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f deploy/tests/2026-12-29_list_clients.test.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f deploy/tests/2026-12-29_list_documents.test.sql
 ```
 
 Или в Supabase SQL Editor на **тестовом** проекте: вставить файл целиком → Run. Успешные проверки
@@ -65,6 +69,12 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f deploy/tests/2026-12-28_requests_stat
 - `tests/2026-12-28_requests_status_guard.test.sql` — заявки: INSERT только `draft`/`cancelled`,
   матрица переходов, скан при отправке, регистрация только через `register_request` методистом,
   заморозка `reg_*`, запрет возврата в `draft` и удаления не-черновиков, резерв остатка позиции.
+- `tests/2026-12-29_list_clients.test.sql` — RPC `crm_list_clients`: RLS и `total`, поиск по
+  реквизитам, телефонам, почте и основному контактному лицу, цифровой режим, фильтры, страницы,
+  выбор `main_contact`, anon и заблокированный сотрудник.
+- `tests/2026-12-29_list_documents.test.sql` — RPC `crm_list_documents`: RLS и `total`, поиск по
+  номеру, контрагенту и контакту, фильтры раздел/вид/статус, порядок (КП по `created_at`, договоры
+  по номеру год/номер числом), подписи списка в строке, страницы, anon и заблокированный сотрудник.
 
 Тесты пишут фикстуры во временные таблицы в рамках своей транзакции (`auth.users` и триггеры
 создают профиль, сотрудника и роль; клиенты, договоры). На боевой базе их лучше не запускать:

@@ -1,6 +1,6 @@
 import type { Database } from "@/integrations/supabase/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { ClientListRow, Task } from "./crm-types";
+import type { ClientListRow, DocumentListRow, Task } from "./crm-types";
 import { friendlyError, loadFailed, todayDate } from "./crm-rules";
 import {
   listConfigs,
@@ -13,17 +13,23 @@ import {
 
 type Db = SupabaseClient<Database>;
 
+/** Вкладки документов: виды, которые считаются в счётчиках вкладок. */
+const documentKinds = ["Предложение", "Договор", "Контракт"] as const;
+
 /**
  * Постраничное чтение списка под сессией вызывающего: RLS сам отсекает чужие строки.
  * Задачи читаются с `.range()` и точным count; контрагенты — RPC crm_list_clients,
- * где поиск по реквизитам и контактному лицу, страница и total считаются в SQL.
+ * где поиск по реквизитам и контактному лицу, страница и total считаются в SQL;
+ * документы — RPC crm_list_documents (поиск, фильтры и порядок по номеру в SQL),
+ * счётчики вкладок — отдельными count-запросами по видам.
  */
 export async function readCrmList(
   db: Db,
   query: ListQuery,
-): Promise<ListResult<Task | ClientListRow>> {
+): Promise<ListResult<Task | ClientListRow | DocumentListRow>> {
   if (query.entity === "tasks") return readTasks(db, query);
   if (query.entity === "clients") return readClients(db, query);
+  if (query.entity === "documents") return readDocuments(db, query);
   throw new Error(loadFailed);
 }
 
@@ -68,4 +74,44 @@ async function readClients(db: Db, query: ListQuery): Promise<ListResult<ClientL
   // total считает count(*) over () в самой функции — RLS применяется и к нему;
   // на странице за пределами выдачи строк нет, и total неизвестен.
   return { rows, total: rows[0]?.total ?? 0, page: query.page, size: query.size };
+}
+
+async function readDocuments(db: Db, query: ListQuery): Promise<ListResult<DocumentListRow>> {
+  const filters = query.filters;
+  const domain = filters["domain"] ?? "";
+  const { from } = listRange(query.page, query.size);
+  const [list, ...counts] = await Promise.all([
+    db.rpc("crm_list_documents", {
+      p_domain: domain,
+      p_kind: filters["kind"] ?? "",
+      p_search: query.search,
+      p_status: filters["status"] ?? "",
+      p_limit: query.size,
+      p_offset: from,
+    }),
+    ...documentKinds.map((kind) =>
+      db
+        .from("documents")
+        .select("id", { count: "exact", head: true })
+        .eq("domain", domain)
+        .eq("kind", kind),
+    ),
+  ]);
+  if (list.error) throw new Error(friendlyError(list.error, loadFailed));
+  const rows = (list.data ?? []).map((row) => row.doc as DocumentListRow);
+  const byKind: Record<string, number> = {};
+  documentKinds.forEach((kind, index) => {
+    const result = counts[index];
+    if (result?.error) throw new Error(friendlyError(result.error, loadFailed));
+    byKind[kind] = result?.count ?? 0;
+  });
+  // total считает count(*) over () в самой функции — RLS применяется и к нему;
+  // на странице за пределами выдачи строк нет, и total неизвестен.
+  return {
+    rows,
+    total: list.data?.[0]?.total ?? 0,
+    page: query.page,
+    size: query.size,
+    counts: byKind,
+  };
 }

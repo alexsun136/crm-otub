@@ -24,6 +24,14 @@ export type ClientListRow = {
   main_contact: { name: string; phones: string[]; emails: string[] } | null;
   total: number;
 };
+/** Строка постраничного списка «Документы»: документ целиком и подписи из RPC crm_list_documents. */
+export type DocumentListRow = Document & {
+  client_name: string | null;
+  client_short_name: string | null;
+  contact_name: string | null;
+  contact_position: string | null;
+  proposal_number: string | null;
+};
 export type DuplicateMatch = {
   id: string;
   number: number;
